@@ -200,6 +200,33 @@ def historial_cartera(datos: dict, cache: dict, series: dict, fx: dict, desde_ts
     return serie
 
 
+def hora(ts: int) -> str:
+    """Timestamp → hora local del PC (hora de España)."""
+    return datetime.fromtimestamp(ts).strftime("%H:%M")
+
+
+def estado_mercado(c: dict | None, ahora: float | None = None):
+    """('abierto'|'pre'|'post'|'cerrado'|None, texto corto)."""
+    if not c:
+        return None, ""
+    ahora = ahora or time.time()
+    h = c.get("horario") or {}
+    if c.get("bolsa") == "CRIPTO":
+        return "abierto", "24 h"
+    reg = h.get("regular")
+    if not reg:
+        return None, ""
+    ini, fin = reg
+    if ini <= ahora < fin:
+        return "abierto", f"hasta {hora(fin)}"
+    pre, post = h.get("pre"), h.get("post")
+    if pre and pre[0] <= ahora < pre[1] and pre[0] != pre[1]:
+        return "pre", f"abre {hora(ini)}"
+    if post and post[0] <= ahora < post[1] and post[0] != post[1]:
+        return "post", f"post hasta {hora(post[1])}"
+    return "cerrado", f"abre {hora(ini)}"
+
+
 def registrar(datos: dict, tipo: str, simbolo: str, cantidad: float, precio: float, extra=None):
     op = {
         "fecha": datetime.now().strftime("%Y-%m-%d %H:%M"),

@@ -58,6 +58,29 @@ def _fecha(ts: int):
     return datetime.fromtimestamp(ts, timezone.utc).date()
 
 
+BOLSAS = {
+    "NMS": "NASDAQ", "NGM": "NASDAQ", "NCM": "NASDAQ", "NAS": "NASDAQ", "NYQ": "NYSE",
+    "PCX": "NYSE", "ASE": "NYSE", "GER": "XETRA", "MCE": "BME", "PAR": "PARÍS",
+    "AMS": "AMS", "MIL": "MIL", "LSE": "LSE", "STO": "STO", "ASX": "ASX", "FRA": "FRA",
+    "EBS": "SIX", "BRU": "BRU", "LIS": "LIS", "HEL": "HEL", "CPH": "CPH", "OSL": "OSL",
+    "CCC": "CRIPTO", "CCY": "DIVISA",
+}
+
+
+def nombre_bolsa(codigo: str) -> str:
+    return BOLSAS.get(codigo, codigo or "?")
+
+
+def _horario(periodo: dict) -> dict:
+    """{'pre': (ini, fin), 'regular': (ini, fin), 'post': (ini, fin)} en timestamps."""
+    salida = {}
+    for k in ("pre", "regular", "post"):
+        v = periodo.get(k) or {}
+        if v.get("start") and v.get("end"):
+            salida[k] = (int(v["start"]), int(v["end"]))
+    return salida
+
+
 def cotizacion(simbolo: str, rango: str = "1y", intervalo: str = "1d") -> dict:
     """Precio actual, cierre anterior e histórico de un símbolo."""
     ruta = f"/v8/finance/chart/{quote(simbolo)}?range={rango}&interval={intervalo}"
@@ -106,6 +129,8 @@ def cotizacion(simbolo: str, rango: str = "1y", intervalo: str = "1d") -> dict:
         "tipo": TIPOS_YAHOO.get(meta.get("instrumentType", ""), ""),
         "hist": hist,
         # día de la última sesión con precio (para saber si "hoy" es hoy o el viernes)
+        "bolsa": nombre_bolsa(meta.get("exchangeName") or ""),
+        "horario": _horario(meta.get("currentTradingPeriod") or {}),
         "sesion": _fecha(meta.get("regularMarketTime") or (hist[-1][0] if hist else 0)).isoformat(),
     }
 

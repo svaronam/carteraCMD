@@ -255,6 +255,7 @@ class CarteraApp(App):
         *[Binding(r["tecla"], f"rango({i})", r["id"], show=False) for i, r in enumerate(RANGOS)],
         Binding("r", "refrescar", "Refrescar"),
         Binding("o", "operaciones", "Operaciones"),
+        Binding("h", "horarios", "Horarios"),
         Binding("q", "quit", "Salir"),
     ]
 
@@ -271,6 +272,7 @@ class CarteraApp(App):
         self.extra: dict = {}     # (simbolo, fuente) -> histórico de rangos especiales
         self.extra_t: dict = {}
         self.pidiendo: set = set()
+        self.ver_horarios = False
         self.ultima: datetime | None = None
         self.cuenta = 3
         self.cargando = False
@@ -305,7 +307,7 @@ class CarteraApp(App):
         for sel, tit in titulos.items():
             self.query_one(sel).border_title = tit
         tabla = self.w["tabla"]
-        for col in ("TICKER", "NOMBRE", "TIPO", "CANT.", "P.MEDIO", "PRECIO", "DÍA",
+        for col in ("TICKER", "NOMBRE", "MERCADO", "CANT.", "P.MEDIO", "PRECIO", "DÍA",
                     "VALOR €", "G/P €", "G/P %", "PESO"):
             tabla.add_column(col, key=col)
         tabla.focus()
@@ -331,7 +333,7 @@ class CarteraApp(App):
         # con una ventana emergente abierta, las teclas del panel principal no hacen nada
         if isinstance(self.screen, ModalScreen) and action in {
             "anadir", "editar", "vender", "borrar", "mover", "precio_manual", "buscar", "rango", "objetivo",
-            "refrescar", "operaciones", "quit"}:
+            "refrescar", "operaciones", "horarios", "quit"}:
             return False
         return True
 
@@ -493,8 +495,8 @@ class CarteraApp(App):
             manual = p.get("precio_manual") is not None
             tabla.add_row(
                 Text(p["simbolo"], style=f"bold {VERDE}"),
-                Text((p.get("nombre") or "—")[:18], style=VERDE_OSC),
-                Text(p.get("tipo") or "—", style=VERDE_OSC),
+                Text((p.get("nombre") or "—")[:14], style=VERDE_OSC),
+                self.celda_mercado(p),
                 r(eur(p["cantidad"], 4).rstrip("0").rstrip(",")),
                 r(eur(p["precio_medio"], 3)),
                 r(("✎" if manual else "") + (eur(f["precio"], 3) if f["precio"] else "—")
@@ -514,8 +516,95 @@ class CarteraApp(App):
             self.sel = None
         tabla.border_subtitle = f"{len(filas)} activos"
 
-    def pintar_reparto(self, filas) -> None:
+    # ── mercado abierto / cerrado ──
+    ICONOS = {"abierto": ("●", VERDE), "pre": ("◐", "#c8ff4d"), "post": ("◐", "#c8ff4d"),
+              "cerrado": ("○", "#2a6b38")}
+
+    def celda_mercado(self, p) -> Text:
+        c = self.cache.get(p["simbolo"])
+        estado, texto = D.estado_mercado(c)
+        if not estado:
+            return Text("—", style=VERDE_OSC)
+        icono, tono = self.ICONOS[estado]
+        t = Text()
+        t.append(f"{icono} {c.get('bolsa', '')[:6]:<6} ", style=f"bold {tono}")
+        t.append(texto, style=tono if estado != "abierto" else VERDE_OSC)
+        return t
+
+    def resumen_mercados(self) -> str:
+        bolsas = {}
+        for p in self.datos["posiciones"]:
+            c = self.cache.get(p["simbolo"])
+            estado, _ = D.estado_mercado(c)
+            if estado:
+                bolsas[c.get("bolsa")] = estado
+        if not bolsas:
+            return "—"
+        return f"{sum(e == 'abierto' for e in bolsas.values())}/{len(bolsas)} abiertos"
+
+    def action_horarios(self) -> None:
+        self.ver_horarios = not self.ver_horarios
+        self.redibujar()
+
+    def pintar_horarios(self) -> None:
         panel = self.w["reparto"]
+        panel.border_title = "\\[ HORARIOS · HORA ESPAÑA ]"
+        ancho = max(12, (panel.size.width or 40) - 16)
+        ahora = time.time()
+        hoy = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+
+        def col(ts):  # posición en la barra de 24 h según la hora local
+            d = datetime.fromtimestamp(ts)
+            return int((d.hour * 60 + d.minute) / 1440 * ancho)
+
+        t = Text()
+        cab = [" "] * (ancho + 2)
+        for k, etq in enumerate(("00", "06", "12", "18")):
+            pos = 2 + k * ancho // 4
+            cab[pos:pos + 2] = etq
+        t.append("".join(cab[:ancho + 2]) + "\n", style=VERDE_OSC)
+        vistos = {}
+        for p in self.datos["posiciones"]:
+            c = self.cache.get(p["simbolo"])
+            if c and c.get("horario", {}).get("regular") and c.get("bolsa") not in vistos:
+                vistos[c["bolsa"]] = c
+        abiertos = 0
+        ahora_col = int(((ahora - hoy.timestamp()) % 86400) / 86400 * ancho)
+        for bolsa, c in vistos.items():
+            estado, texto = D.estado_mercado(c, ahora)
+            abiertos += estado == "abierto"
+            icono, tono = self.ICONOS[estado]
+            barra = ["·"] * ancho
+            for k, simbolo in (("pre", "─"), ("post", "─"), ("regular", "━")):
+                ini_fin = c["horario"].get(k)
+                if ini_fin and ini_fin[0] != ini_fin[1]:
+                    a, b = col(ini_fin[0]), col(ini_fin[1])
+                    rango = range(a, b) if a <= b else list(range(a, ancho)) + list(range(0, b))
+                    for i in rango:
+                        barra[i] = simbolo
+            t.append(f"{icono} {bolsa[:6]:<6} ", style=f"bold {tono}")
+            reg = c["horario"]["regular"]
+            t.append(f"{D.hora(reg[0])}-{D.hora(reg[1])}\n", style=VERDE_OSC)
+            linea = Text("  ")
+            for i, ch in enumerate(barra):
+                if i == ahora_col:
+                    linea.append("│", style="bold #ffffff")
+                else:
+                    linea.append(ch, style=tono if ch != "·" else "#0f5a20")
+            t.append_text(linea)
+            t.append(f"  {texto}\n", style=tono)
+        if not vistos:
+            t = Text("\n  ░░ SIN DATOS ░░", style=VERDE_OSC)
+        else:
+            t.append(f"\n{abiertos} de {len(vistos)} mercados abiertos · │ = ahora", style=VERDE_OSC)
+        panel.update(t)
+
+    def pintar_reparto(self, filas) -> None:
+        if self.ver_horarios:
+            self.pintar_horarios()
+            return
+        panel = self.w["reparto"]
+        panel.border_title = "\\[ DISTRIBUCIÓN ]"
         ancho = max(8, panel.size.width - 18) if panel.size.width else 12
         t = Text()
         tipos: dict[str, float] = {}
@@ -561,6 +650,7 @@ class CarteraApp(App):
             ("OPERACIONES", str(len(self.datos["operaciones"]))),
             ("RANGO A/C", f"{RANGOS[self.rango_a]['id']} / {RANGOS[self.rango_c]['id']}"),
             ("0-9 →", OBJETIVOS[self.objetivo]),
+            ("MERCADOS", self.resumen_mercados()),
             ("DIVISA BASE", D.BASE),
         ]
         for k, v in filas:

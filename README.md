@@ -67,6 +67,7 @@ Para cambiar la combinación: clic derecho en el acceso directo → Propiedades 
 | `x` | A qué gráfica afectan los rangos: las dos · solo activo · solo cartera (◆ marca cuál) |
 | `r` | Refrescar ya (se refresca solo cada 60 s) |
 | `o` | Ver las últimas operaciones en el log |
+| `h` | Panel de horarios de las bolsas en hora de España (vuelve a pulsar para ver la distribución) |
 | `Shift + ↑ ↓` o arrastrar con el ratón | Cambiar el orden de las posiciones (se guarda) |
 | `↑ ↓` | Moverte por la tabla (la gráfica de la izquierda muestra el activo seleccionado) |
 | `q` | Salir |
@@ -78,6 +79,10 @@ Para cambiar la combinación: clic derecho en el acceso directo → Propiedades 
 - ETFs europeos: `VWCE.DE`, `IWDA.AS`, `CSPX.AS`
 - Fondos: pon el **ISIN** (p. ej. `IE00B03HCZ61`) y el programa busca el código de Yahoo (`0P0000…F`). Si no lo encuentra, se añade igual y le pones el precio con `p`.
 - Cripto: `BTC-EUR`, `ETH-EUR`
+
+## Mercado abierto
+
+La columna **MERCADO** indica la bolsa de cada valor: `●` abierto (hasta qué hora), `◐` pre/post-mercado, `○` cerrado (a qué hora abre). Las horas salen en la hora de tu PC.
 
 ## Notas
 
