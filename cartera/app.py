@@ -51,10 +51,10 @@ Screen {{ background: #000000; color: {VERDE}; layout: vertical; }}
 #resumen {{ width: 3fr; }}
 #mercado {{ width: 3fr; }}
 #sistema {{ width: 2fr; }}
-#tabla {{ width: 3fr; }}
-#reparto {{ width: 1fr; min-width: 30; }}
-#graf_activo, #graf_cartera {{ width: 1fr; }}
-#log {{ width: 1fr; }}
+#tabla {{ width: 3fr; height: 100%; }}
+#reparto {{ width: 1fr; min-width: 30; height: 100%; }}
+#graf_activo, #graf_cartera {{ width: 1fr; height: 100%; }}
+#log {{ width: 1fr; height: 100%; overflow-x: hidden; }}
 #cinta {{ height: 1; background: #001a00; color: {VERDE}; }}
 DataTable {{ background: #000000; color: {VERDE}; }}
 DataTable > .datatable--header {{ background: #002200; color: {VERDE}; text-style: bold; }}
@@ -122,7 +122,7 @@ class Formulario(ModalScreen):
                 yield Input(value=str(c.get("valor", "")), placeholder=c.get("ayuda", ""),
                             id=f"f_{c['id']}")
             yield Static("", id="dlg_error")
-            yield Static("[ENTER] siguiente / aceptar    [ESC] cancelar", id="dlg_ayuda")
+            yield Static("\\[ENTER] siguiente / aceptar    \\[ESC] cancelar", id="dlg_ayuda")
 
     def on_mount(self) -> None:
         self.query(Input).first().focus()
@@ -177,7 +177,7 @@ class Confirmar(ModalScreen):
         with Vertical(id="dialogo"):
             yield Static("▓▒░ CONFIRMAR", id="dlg_titulo")
             yield Static(self.pregunta)
-            yield Static("[S] sí    [N] no", id="dlg_ayuda")
+            yield Static("\\[S] sí    \\[N] no", id="dlg_ayuda")
 
     def action_si(self) -> None:
         self.dismiss(True)
@@ -238,9 +238,9 @@ class CarteraApp(App):
         # referencias fijas: con una ventana emergente abierta, query_one buscaría en ella
         self.w = {w.id: w for w in self.screen.query("*") if w.id}
         titulos = {
-            "#resumen": "[ RESUMEN ]", "#mercado": "[ MERCADO ]", "#sistema": "[ SISTEMA ]",
-            "#tabla": "[ POSICIONES ]", "#reparto": "[ DISTRIBUCIÓN ]",
-            "#graf_activo": "[ ACTIVO ]", "#graf_cartera": "[ CARTERA ]", "#log": "[ LOG ]",
+            "#resumen": "\\[ RESUMEN ]", "#mercado": "\\[ MERCADO ]", "#sistema": "\\[ SISTEMA ]",
+            "#tabla": "\\[ POSICIONES ]", "#reparto": "\\[ DISTRIBUCIÓN ]",
+            "#graf_activo": "\\[ ACTIVO ]", "#graf_cartera": "\\[ CARTERA ]", "#log": "\\[ LOG ]",
         }
         for sel, tit in titulos.items():
             self.query_one(sel).border_title = tit
@@ -506,15 +506,15 @@ class CarteraApp(App):
         gc = self.w["graf_cartera"]
         p = self.pos(self.sel)
         if p:
-            ga.border_title = f"[ {p['simbolo']} · {nombre_r} ]"
+            ga.border_title = f"\\[ {p['simbolo']} · {nombre_r} ]"
             if p.get("precio_manual") is not None:
                 ga.poner([], "")
             else:
                 ga.poner(D.serie_activo(self.cache.get(p["simbolo"]), dias), p.get("moneda") or "")
         else:
-            ga.border_title = "[ ACTIVO ]"
+            ga.border_title = "\\[ ACTIVO ]"
             ga.poner([])
-        gc.border_title = f"[ CARTERA · {nombre_r} ]"
+        gc.border_title = f"\\[ CARTERA · {nombre_r} ]"
         gc.poner(D.historial_cartera(self.datos, self.cache, self.fx, dias), "€")
 
     def construir_cinta(self, filas) -> None:
@@ -612,7 +612,7 @@ class CarteraApp(App):
             if info["moneda"] != D.BASE and info["moneda"] not in self.fx:
                 self.cuenta = 1  # pedir la divisa cuanto antes
         else:
-            self.escribir(f"[{ROJO}]!! {simbolo} sin cotización en Yahoo → pulsa [p] para precio manual[/]")
+            self.escribir(f"[{ROJO}]!! {simbolo} sin cotización en Yahoo → pulsa \\[p] para precio manual[/]")
             if len(alternativas) > 1:
                 self.escribir("   otras coincidencias: " + ", ".join(a["simbolo"] for a in alternativas[1:5]))
         D.registrar(self.datos, "compra", simbolo, cantidad, precio)
@@ -667,7 +667,7 @@ class CarteraApp(App):
                 self.redibujar()
 
         self.push_screen(Confirmar(
-            f"¿Borrar {p['simbolo']} de la cartera?\n(no cuenta como venta; usa [v] para vender)"),
+            f"¿Borrar {p['simbolo']} de la cartera?\n(no cuenta como venta; usa \\[v] para vender)"),
             hecho)
 
     def action_precio_manual(self) -> None:
@@ -721,7 +721,7 @@ class CarteraApp(App):
                 self.escribir(f"  [b]{a['simbolo']:<14}[/] {a['nombre'][:30]} "
                               f"[{VERDE_OSC}]{a['tipo']} · {a['mercado']}[/]")
             if res:
-                self.escribir("→ copia el ticker y pulsa [a] para añadir")
+                self.escribir("→ copia el ticker y pulsa \\[a] para añadir")
 
         self.call_from_thread(mostrar)
 
