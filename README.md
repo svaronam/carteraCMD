@@ -67,6 +67,7 @@ Para cambiar la combinación: clic derecho en el acceso directo → Propiedades 
 | `x` | A qué gráfica afectan los rangos: las dos · solo activo · solo cartera (◆ marca cuál) |
 | `r` | Refrescar ya (se refresca solo cada 60 s) |
 | `o` | Ver las últimas operaciones en el log |
+| `Shift + ↑ ↓` o arrastrar con el ratón | Cambiar el orden de las posiciones (se guarda) |
 | `↑ ↓` | Moverte por la tabla (la gráfica de la izquierda muestra el activo seleccionado) |
 | `q` | Salir |
 

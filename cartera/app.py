@@ -12,6 +12,7 @@ from rich.text import Text
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
+from textual.message import Message
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widget import Widget
@@ -118,6 +119,35 @@ class Grafico(Widget):
         return t
 
 
+class TablaPosiciones(DataTable):
+    """Tabla que permite reordenar filas arrastrándolas con el ratón."""
+
+    class Mover(Message):
+        def __init__(self, origen: int, destino: int):
+            super().__init__()
+            self.origen = origen
+            self.destino = destino
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self._arrastre: int | None = None
+
+    def on_mouse_down(self, evento) -> None:
+        fila = self.hover_coordinate.row
+        if evento.button == 1 and 0 <= fila < self.row_count:
+            self._arrastre = fila
+            self.capture_mouse()
+
+    def on_mouse_up(self, evento) -> None:
+        if self._arrastre is None:
+            return
+        self.release_mouse()
+        origen, self._arrastre = self._arrastre, None
+        destino = self.hover_coordinate.row
+        if 0 <= destino < self.row_count and destino != origen:
+            self.post_message(self.Mover(origen, destino))
+
+
 class Formulario(ModalScreen):
     """Ventana emergente con campos de texto. Devuelve dict o None."""
 
@@ -218,6 +248,8 @@ class CarteraApp(App):
         Binding("d", "borrar", "Borrar"),
         Binding("p", "precio_manual", "Precio manual"),
         Binding("b", "buscar", "Buscar"),
+        Binding("shift+up", "mover(-1)", "Subir", show=False),
+        Binding("shift+down", "mover(1)", "Bajar", show=False),
         Binding("g", "rango", "Rango"),
         Binding("x", "objetivo", "Gráf. activo/cartera"),
         *[Binding(r["tecla"], f"rango({i})", r["id"], show=False) for i, r in enumerate(RANGOS)],
@@ -253,7 +285,7 @@ class CarteraApp(App):
             yield Static(id="mercado", classes="panel")
             yield Static(id="sistema", classes="panel")
         with Horizontal(id="fila2"):
-            yield DataTable(id="tabla", classes="panel", cursor_type="row")
+            yield TablaPosiciones(id="tabla", classes="panel", cursor_type="row")
             yield Static(id="reparto", classes="panel")
         with Horizontal(id="fila3"):
             yield Grafico(id="graf_activo", classes="panel")
@@ -298,7 +330,7 @@ class CarteraApp(App):
     def check_action(self, action, parameters):
         # con una ventana emergente abierta, las teclas del panel principal no hacen nada
         if isinstance(self.screen, ModalScreen) and action in {
-            "anadir", "editar", "vender", "borrar", "precio_manual", "buscar", "rango", "objetivo",
+            "anadir", "editar", "vender", "borrar", "mover", "precio_manual", "buscar", "rango", "objetivo",
             "refrescar", "operaciones", "quit"}:
             return False
         return True
@@ -651,6 +683,26 @@ class CarteraApp(App):
         if evento.row_key is not None and evento.row_key.value != self.sel:
             self.sel = evento.row_key.value
             self.pintar_graficos()
+
+    def mover_posicion(self, origen: int, destino: int) -> None:
+        pos = self.datos["posiciones"]
+        if not (0 <= origen < len(pos)) or not (0 <= destino < len(pos)) or origen == destino:
+            return
+        p = pos.pop(origen)
+        pos.insert(destino, p)
+        self.sel = p["simbolo"]
+        self.guardar()
+        self.redibujar()
+
+    def on_tabla_posiciones_mover(self, evento: TablaPosiciones.Mover) -> None:
+        self.mover_posicion(evento.origen, evento.destino)
+        self.escribir(f"↕ {self.sel} movida a la posición {evento.destino + 1}")
+
+    def action_mover(self, paso: int) -> None:
+        """Shift+↑ / Shift+↓: mueve la posición seleccionada."""
+        i = next((k for k, x in enumerate(self.datos["posiciones"]) if x["simbolo"] == self.sel), None)
+        if i is not None:
+            self.mover_posicion(i, i + paso)
 
     def on_resize(self, _evento) -> None:
         self.call_after_refresh(self.redibujar)
