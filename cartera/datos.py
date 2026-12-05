@@ -1,0 +1,156 @@
+"""Guardado de la cartera y cálculos (valor, rentabilidad, histórico)."""
+from __future__ import annotations
+
+import json
+import os
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+BASE = "EUR"
+
+
+def ruta_datos() -> Path:
+    env = os.environ.get("CARTERA_DATA")
+    return Path(env) if env else Path.home() / ".cartera" / "cartera.json"
+
+
+def cargar() -> dict:
+    ruta = ruta_datos()
+    datos = {}
+    if ruta.exists():
+        try:
+            datos = json.loads(ruta.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            # copia de seguridad del archivo roto para no perder nada
+            ruta.replace(ruta.with_suffix(".roto.json"))
+            datos = {}
+    datos.setdefault("posiciones", [])
+    datos.setdefault("operaciones", [])
+    datos.setdefault("realizado", 0.0)
+    return datos
+
+
+def guardar(datos: dict) -> None:
+    ruta = ruta_datos()
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    tmp = ruta.with_suffix(".tmp")
+    tmp.write_text(json.dumps(datos, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(ruta)
+
+
+def num(texto: str) -> float:
+    """Acepta 1234.5, 1234,5 y 1.234,5."""
+    t = str(texto).strip().replace(" ", "").replace("€", "")
+    if "," in t and "." in t:
+        t = t.replace(".", "").replace(",", ".")
+    else:
+        t = t.replace(",", ".")
+    return float(t)
+
+
+def tasa(moneda: str | None, fx: dict) -> float | None:
+    if not moneda or moneda == BASE:
+        return 1.0
+    return fx.get(moneda)
+
+
+def precio_actual(p: dict, cache: dict):
+    if p.get("precio_manual") is not None:
+        return p["precio_manual"], None
+    c = cache.get(p["simbolo"])
+    if not c:
+        return None, None
+    return c["precio"], c.get("anterior")
+
+
+def valorar(datos: dict, cache: dict, fx: dict):
+    filas = []
+    tot = {"valor": 0.0, "coste": 0.0, "hoy": 0.0, "ayer": 0.0, "sin_precio": 0}
+    for p in datos["posiciones"]:
+        c = cache.get(p["simbolo"]) or {}
+        moneda = c.get("moneda") or p.get("moneda") or BASE
+        t = tasa(moneda, fx)
+        precio, anterior = precio_actual(p, cache)
+        f = {"p": p, "moneda": moneda, "precio": precio, "valor": None, "coste": None,
+             "pl": None, "plp": None, "hoy": None, "hoyp": None, "peso": None}
+        if t is not None:
+            f["coste"] = p["cantidad"] * p["precio_medio"] * t
+        if precio is not None and t is not None:
+            f["valor"] = p["cantidad"] * precio * t
+            f["pl"] = f["valor"] - f["coste"]
+            f["plp"] = (f["pl"] / f["coste"] * 100) if f["coste"] else None
+            tot["valor"] += f["valor"]
+            tot["coste"] += f["coste"]
+            if anterior:
+                f["hoy"] = p["cantidad"] * (precio - anterior) * t
+                f["hoyp"] = (precio / anterior - 1) * 100
+                tot["hoy"] += f["hoy"]
+                tot["ayer"] += p["cantidad"] * anterior * t
+            else:
+                tot["ayer"] += f["valor"]
+        else:
+            tot["sin_precio"] += 1
+        filas.append(f)
+    for f in filas:
+        if f["valor"] is not None and tot["valor"]:
+            f["peso"] = f["valor"] / tot["valor"] * 100
+    tot["pl"] = tot["valor"] - tot["coste"]
+    tot["plp"] = (tot["pl"] / tot["coste"] * 100) if tot["coste"] else 0.0
+    tot["hoyp"] = (tot["hoy"] / tot["ayer"] * 100) if tot["ayer"] else 0.0
+    tot["realizado"] = datos.get("realizado", 0.0)
+    return filas, tot
+
+
+def _dia(ts: int):
+    return datetime.fromtimestamp(ts, timezone.utc).date()
+
+
+def serie_activo(cache_item: dict | None, dias: int) -> list[float]:
+    if not cache_item:
+        return []
+    desde = time.time() - dias * 86400
+    return [c for t, c in cache_item.get("hist", []) if t >= desde]
+
+
+def historial_cartera(datos: dict, cache: dict, fx: dict, dias: int) -> list[float]:
+    """Valor diario de la cartera actual en el periodo (con las posiciones de hoy)."""
+    desde = _dia(int(time.time() - dias * 86400))
+    constante = 0.0
+    mapas = []
+    for p in datos["posiciones"]:
+        c = cache.get(p["simbolo"]) or {}
+        t = tasa(c.get("moneda") or p.get("moneda"), fx)
+        if t is None:
+            continue
+        if p.get("precio_manual") is not None:
+            constante += p["cantidad"] * p["precio_manual"] * t
+            continue
+        if not c.get("hist"):
+            continue
+        mapas.append({_dia(ts): cierre * p["cantidad"] * t for ts, cierre in c["hist"]})
+    if not mapas:
+        return []
+    fechas = sorted({d for m in mapas for d in m})
+    ultimo = [None] * len(mapas)
+    serie = []
+    for d in fechas:
+        for i, m in enumerate(mapas):
+            if d in m:
+                ultimo[i] = m[d]
+        if d >= desde and all(u is not None for u in ultimo):
+            serie.append(sum(ultimo) + constante)
+    return serie
+
+
+def registrar(datos: dict, tipo: str, simbolo: str, cantidad: float, precio: float, extra=None):
+    op = {
+        "fecha": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "tipo": tipo,
+        "simbolo": simbolo,
+        "cantidad": cantidad,
+        "precio": precio,
+    }
+    if extra:
+        op.update(extra)
+    datos["operaciones"].append(op)

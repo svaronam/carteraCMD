@@ -1,0 +1,81 @@
+# CARTERA//TERMINAL
+
+Revisión de tu cartera de acciones, ETFs, fondos y cripto desde la terminal, en verde y con paneles tipo "hacker".
+Precios en tiempo (casi) real desde Yahoo Finance, sin API key.
+
+```
+ ▓▒░ CARTERA//TERMINAL ░▒▓  :: LINK YAHOO [ONLINE] ::            sáb 05/12/2026  23:51:07
+╭─[ RESUMEN ]──────────╮╭─[ MERCADO ]──────────────╮╭─[ SISTEMA ]──────╮
+│ VALOR TOTAL 12.345 € ││ IBEX 35   11.234 ▲ +0,4% ││ ÚLT. SYNC ...    │
+╰──────────────────────╯╰──────────────────────────╯╰──────────────────╯
+╭─[ POSICIONES ]─────────────────────────────────────╮╭─[ DISTRIBUCIÓN ]╮
+│ TICKER  NOMBRE  TIPO  CANT.  P.MEDIO  PRECIO  HOY…  ││ accion ████░░░  │
+╰─────────────────────────────────────────────────────╯╰─────────────────╯
+╭─[ AAPL · 3M ]──────╮╭─[ CARTERA · 3M ]────╮╭─[ LOG ]────────────────╮
+│ gráfica ▂▃▅▇█      ││ gráfica ▃▅▆▇█       ││ ✓ sync OK · 7 activos  │
+╰────────────────────╯╰─────────────────────╯╰────────────────────────╯
+ IBEX 35 11.234 ▲+0,40%  ░  S&P 500 ...   (cinta que se desplaza)
+```
+
+## Instalación (Windows)
+
+Necesitas **Python 3.9 o superior** (marca *Add Python to PATH*) y **Git**.
+
+```
+cd %USERPROFILE%
+git clone https://github.com/svaronam/carteraCMD
+cd carteraCMD
+instalar.bat
+```
+
+Abre una terminal nueva y escribe:
+
+```
+cartera
+```
+
+## Actualizar
+
+```
+cartera actualizar
+```
+
+Hace `git pull` en la carpeta del programa y solo reinstala si cambian las dependencias. Tus datos (`%USERPROFILE%\.cartera`) no se tocan.
+
+Si el comando no se reconoce: `python -m cartera` desde esta carpeta.
+Se ve mejor en **Windows Terminal** (viene con Windows 11) que en el cmd clásico, y a pantalla completa.
+
+## Abrirlo con un atajo de teclado
+
+Doble clic en **`crear_atajo.bat`**: crea un acceso directo en el Escritorio y, desde entonces, **Ctrl + Alt + C** abre la cartera desde cualquier sitio (en Windows Terminal si lo tienes; si no, en el cmd), en una ventana normal.
+Para cambiar la combinación: clic derecho en el acceso directo → Propiedades → *Tecla de método abreviado*. No borres el acceso directo del Escritorio, porque Windows solo reconoce el atajo si existe.
+
+## Teclas
+
+| Tecla | Acción |
+|---|---|
+| `a` | Añadir compra (ticker, ISIN o nombre · cantidad · precio medio). Si ya la tienes, recalcula el precio medio |
+| `v` | Vender parte o todo del activo seleccionado (suma al "Realizado") |
+| `d` | Borrar el activo seleccionado (sin contar como venta) |
+| `p` | Precio manual (para fondos que no estén en Yahoo). Vacío = volver a automático |
+| `b` | Buscar un activo por nombre o ISIN para saber su ticker |
+| `g` | Cambiar rango de las gráficas: 1M · 3M · 6M · 1A |
+| `r` | Refrescar ya (se refresca solo cada 60 s) |
+| `o` | Ver las últimas operaciones en el log |
+| `↑ ↓` | Moverte por la tabla (la gráfica de la izquierda muestra el activo seleccionado) |
+| `q` | Salir |
+
+## Tickers de ejemplo
+
+- Bolsa española: `SAN.MC`, `ITX.MC`, `IBE.MC`, `BBVA.MC`
+- EE. UU.: `AAPL`, `MSFT`, `NVDA`
+- ETFs europeos: `VWCE.DE`, `IWDA.AS`, `CSPX.AS`
+- Fondos: pon el **ISIN** (p. ej. `IE00B03HCZ61`) y el programa busca el código de Yahoo (`0P0000…F`). Si no lo encuentra, se añade igual y le pones el precio con `p`.
+- Cripto: `BTC-EUR`, `ETH-EUR`
+
+## Notas
+
+- Todo se convierte a **euros** con el cambio actual. El precio medio se mete en la moneda del activo (dólares para AAPL, etc.), así que la ganancia en € no tiene en cuenta el cambio de divisa del día de compra.
+- La gráfica **CARTERA** muestra cuánto habrían valido tus posiciones actuales en cada día del rango.
+- Los datos se guardan en `%USERPROFILE%\.cartera\cartera.json` (puedes cambiar la ruta con la variable `CARTERA_DATA`). Es un JSON normal: puedes hacer copia o editarlo a mano.
+- Yahoo Finance es una fuente no oficial y gratuita: algún fondo puede ir con un día de retraso o no aparecer.

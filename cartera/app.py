@@ -1,0 +1,783 @@
+"""CARTERA//TERMINAL — revisión de cartera de acciones y fondos en la terminal."""
+from __future__ import annotations
+
+import random
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+
+from rich.table import Table
+from rich.text import Text
+from textual import work
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical
+from textual.screen import ModalScreen
+from textual.widget import Widget
+from textual.widgets import DataTable, Footer, Input, Label, RichLog, Static
+
+from . import datos as D
+from . import precios as P
+from .graficos import (ROJO, VERDE, VERDE_OSC, barra, color, eur, flecha, grafico, pct)
+
+__version__ = "1.0.0"
+
+MERCADO = [
+    ("^IBEX", "IBEX 35"),
+    ("^STOXX50E", "EUROSTOXX 50"),
+    ("^GSPC", "S&P 500"),
+    ("^IXIC", "NASDAQ"),
+    ("EURUSD=X", "EUR/USD"),
+    ("GC=F", "ORO"),
+    ("BTC-EUR", "BTC/EUR"),
+]
+RANGOS = [("1M", 30), ("3M", 90), ("6M", 182), ("1A", 365)]
+AUTO_SEG = 60
+
+CSS = f"""
+Screen {{ background: #000000; color: {VERDE}; layout: vertical; }}
+.panel {{
+    border: round {VERDE_OSC}; background: #000000; padding: 0 1;
+    border-title-color: {VERDE}; border-title-style: bold;
+    border-subtitle-color: {VERDE_OSC};
+    scrollbar-color: {VERDE_OSC}; scrollbar-background: #000000;
+    scrollbar-color-hover: {VERDE}; scrollbar-color-active: {VERDE};
+}}
+.panel:focus, .panel:focus-within {{ border: round {VERDE}; }}
+#cabecera {{ height: 1; background: #003300; color: {VERDE}; }}
+#fila1 {{ height: 9; }}
+#fila2 {{ height: 1fr; min-height: 8; }}
+#fila3 {{ height: 13; }}
+#resumen {{ width: 3fr; }}
+#mercado {{ width: 3fr; }}
+#sistema {{ width: 2fr; }}
+#tabla {{ width: 3fr; }}
+#reparto {{ width: 1fr; min-width: 30; }}
+#graf_activo, #graf_cartera {{ width: 1fr; }}
+#log {{ width: 1fr; }}
+#cinta {{ height: 1; background: #001a00; color: {VERDE}; }}
+DataTable {{ background: #000000; color: {VERDE}; }}
+DataTable > .datatable--header {{ background: #002200; color: {VERDE}; text-style: bold; }}
+DataTable > .datatable--cursor {{ background: #00ff41 30%; color: #ffffff; text-style: bold; }}
+DataTable > .datatable--hover {{ background: #003300; }}
+Footer {{ background: #001a00; color: {VERDE}; }}
+
+Formulario, Confirmar {{ align: center middle; background: #000000 70%; }}
+#dialogo {{
+    width: 76; height: auto; max-height: 90%; padding: 1 2;
+    border: double {VERDE}; background: #000000;
+}}
+#dlg_titulo {{ text-style: bold; color: #000000; background: {VERDE}; padding: 0 1; margin-bottom: 1; }}
+#dialogo Label {{ color: {VERDE_OSC}; margin-top: 1; }}
+#dialogo Input {{ background: #001a00; color: {VERDE}; border: tall {VERDE_OSC}; }}
+#dialogo Input:focus {{ border: tall {VERDE}; }}
+#dlg_error {{ color: {ROJO}; height: auto; margin-top: 1; }}
+#dlg_ayuda {{ color: {VERDE_OSC}; margin-top: 1; }}
+"""
+
+
+# ───────────────────────────── widgets ─────────────────────────────
+
+class Grafico(Widget):
+    """Gráfica de bloques que se adapta al tamaño del panel."""
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.valores: list[float] = []
+        self.pie = ""
+
+    def poner(self, valores: list[float], pie: str = "") -> None:
+        self.valores = valores
+        self.pie = pie
+        self.refresh()
+
+    def render(self):
+        ancho, alto = self.size.width, self.size.height
+        t = grafico(self.valores, ancho, max(1, alto - 1))
+        if self.valores and len(self.valores) > 1:
+            ini, fin = self.valores[0], self.valores[-1]
+            var = (fin / ini - 1) * 100 if ini else 0
+            t.append("\n")
+            t.append(f"{' ' * 9}Δ {pct(var)} {flecha(var)}", style=color(var))
+            if self.pie:
+                t.append(f"   {self.pie}", style=VERDE_OSC)
+        return t
+
+
+class Formulario(ModalScreen):
+    """Ventana emergente con campos de texto. Devuelve dict o None."""
+
+    BINDINGS = [Binding("escape", "cancelar", "Cancelar")]
+
+    def __init__(self, titulo: str, campos: list[dict]):
+        super().__init__()
+        self.titulo = titulo
+        self.campos = campos
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialogo"):
+            yield Static(f"▓▒░ {self.titulo}", id="dlg_titulo")
+            for c in self.campos:
+                yield Label(c["etiqueta"])
+                yield Input(value=str(c.get("valor", "")), placeholder=c.get("ayuda", ""),
+                            id=f"f_{c['id']}")
+            yield Static("", id="dlg_error")
+            yield Static("[ENTER] siguiente / aceptar    [ESC] cancelar", id="dlg_ayuda")
+
+    def on_mount(self) -> None:
+        self.query(Input).first().focus()
+
+    def on_input_submitted(self, evento: Input.Submitted) -> None:
+        entradas = list(self.query(Input))
+        i = entradas.index(evento.input)
+        if i < len(entradas) - 1:
+            entradas[i + 1].focus()
+        else:
+            self.enviar()
+
+    def enviar(self) -> None:
+        res = {}
+        for c in self.campos:
+            v = self.query_one(f"#f_{c['id']}", Input).value.strip()
+            if not v and c.get("obligatorio", True):
+                self.error(f"Falta: {c['etiqueta']}")
+                return
+            if v and c.get("numero"):
+                try:
+                    v = D.num(v)
+                except ValueError:
+                    self.error(f"Número no válido en: {c['etiqueta']}")
+                    return
+                if v < 0 or (v == 0 and not c.get("cero_ok")):
+                    self.error(f"Debe ser mayor que 0: {c['etiqueta']}")
+                    return
+            res[c["id"]] = v
+        self.dismiss(res)
+
+    def error(self, msg: str) -> None:
+        self.query_one("#dlg_error", Static).update(f"!! {msg}")
+
+    def action_cancelar(self) -> None:
+        self.dismiss(None)
+
+
+class Confirmar(ModalScreen):
+    BINDINGS = [
+        Binding("s", "si", "Sí"),
+        Binding("y", "si", "Sí", show=False),
+        Binding("n", "no", "No"),
+        Binding("escape", "no", "No", show=False),
+    ]
+
+    def __init__(self, pregunta: str):
+        super().__init__()
+        self.pregunta = pregunta
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialogo"):
+            yield Static("▓▒░ CONFIRMAR", id="dlg_titulo")
+            yield Static(self.pregunta)
+            yield Static("[S] sí    [N] no", id="dlg_ayuda")
+
+    def action_si(self) -> None:
+        self.dismiss(True)
+
+    def action_no(self) -> None:
+        self.dismiss(False)
+
+
+# ───────────────────────────── app ─────────────────────────────
+
+class CarteraApp(App):
+    CSS = CSS
+    TITLE = "CARTERA//TERMINAL"
+    BINDINGS = [
+        Binding("a", "anadir", "Añadir"),
+        Binding("v", "vender", "Vender"),
+        Binding("d", "borrar", "Borrar"),
+        Binding("p", "precio_manual", "Precio manual"),
+        Binding("b", "buscar", "Buscar"),
+        Binding("g", "rango", "Rango"),
+        Binding("r", "refrescar", "Refrescar"),
+        Binding("o", "operaciones", "Operaciones"),
+        Binding("q", "quit", "Salir"),
+    ]
+
+    def __init__(self):
+        super().__init__()
+        self.datos = D.cargar()
+        self.cache: dict = {}
+        self.fx: dict = {}
+        self.mercado: dict = {}
+        self.sel: str | None = None
+        self.rango_i = 1
+        self.ultima: datetime | None = None
+        self.cuenta = 3
+        self.cargando = False
+        self.cinta_txt = "  ░▒▓ CARTERA//TERMINAL ▓▒░  ESTABLECIENDO ENLACE CON LOS MERCADOS...  "
+        self.cinta_pos = 0
+
+    # ── montaje ──
+    def compose(self) -> ComposeResult:
+        yield Static(id="cabecera")
+        with Horizontal(id="fila1"):
+            yield Static(id="resumen", classes="panel")
+            yield Static(id="mercado", classes="panel")
+            yield Static(id="sistema", classes="panel")
+        with Horizontal(id="fila2"):
+            yield DataTable(id="tabla", classes="panel", cursor_type="row")
+            yield Static(id="reparto", classes="panel")
+        with Horizontal(id="fila3"):
+            yield Grafico(id="graf_activo", classes="panel")
+            yield Grafico(id="graf_cartera", classes="panel")
+            yield RichLog(id="log", classes="panel", markup=True, wrap=True, max_lines=500)
+        yield Static(id="cinta")
+        yield Footer()
+
+    def on_mount(self) -> None:
+        # referencias fijas: con una ventana emergente abierta, query_one buscaría en ella
+        self.w = {w.id: w for w in self.screen.query("*") if w.id}
+        titulos = {
+            "#resumen": "[ RESUMEN ]", "#mercado": "[ MERCADO ]", "#sistema": "[ SISTEMA ]",
+            "#tabla": "[ POSICIONES ]", "#reparto": "[ DISTRIBUCIÓN ]",
+            "#graf_activo": "[ ACTIVO ]", "#graf_cartera": "[ CARTERA ]", "#log": "[ LOG ]",
+        }
+        for sel, tit in titulos.items():
+            self.query_one(sel).border_title = tit
+        tabla = self.w["tabla"]
+        for col in ("TICKER", "NOMBRE", "TIPO", "CANT.", "P.MEDIO", "PRECIO", "HOY",
+                    "VALOR €", "G/P €", "G/P %", "PESO"):
+            tabla.add_column(col, key=col)
+        tabla.focus()
+
+        arranque = [
+            "[b]>> INICIANDO CARTERA//TERMINAL v" + __version__ + "[/]",
+            "cargando módulos......... [b]OK[/]",
+            f"leyendo {D.ruta_datos()} ... [b]OK[/]",
+            f"{len(self.datos['posiciones'])} posiciones descifradas",
+            "abriendo canal con YAHOO FINANCE ...",
+        ]
+        for i, linea in enumerate(arranque):
+            self.set_timer(0.15 * i, lambda l=linea: self.escribir(l))
+        if not self.datos["posiciones"]:
+            self.set_timer(1.0, lambda: self.escribir(
+                "[b]cartera vacía[/] → pulsa [reverse] a [/] para añadir tu primera compra"))
+
+        self.redibujar()
+        self.set_interval(1, self.tick)
+        self.set_interval(0.12, self.mover_cinta)
+
+    def check_action(self, action, parameters):
+        # con una ventana emergente abierta, las teclas del panel principal no hacen nada
+        if isinstance(self.screen, ModalScreen) and action in {
+            "anadir", "vender", "borrar", "precio_manual", "buscar", "rango",
+            "refrescar", "operaciones", "quit"}:
+            return False
+        return True
+
+    # ── utilidades ──
+    def escribir(self, msg: str) -> None:
+        hora = datetime.now().strftime("%H:%M:%S")
+        self.w["log"].write(Text.from_markup(f"[{VERDE_OSC}]{hora}[/] {msg}"))
+
+    def pos(self, simbolo: str | None):
+        for p in self.datos["posiciones"]:
+            if p["simbolo"] == simbolo:
+                return p
+        return None
+
+    def guardar(self) -> None:
+        try:
+            D.guardar(self.datos)
+        except OSError as e:
+            self.escribir(f"[{ROJO}]!! error guardando: {e}[/]")
+
+    # ── temporizadores ──
+    def tick(self) -> None:
+        ahora = datetime.now()
+        g = Table.grid(expand=True)
+        g.add_column(justify="left")
+        g.add_column(justify="right")
+        estado = "[b]SYNC…[/]" if self.cargando else ("ONLINE" if self.ultima else "STANDBY")
+        g.add_row(
+            Text.from_markup(f"[b] ▓▒░ CARTERA//TERMINAL ░▒▓[/]  :: LINK YAHOO [{estado}] ::"),
+            Text(ahora.strftime("%a %d/%m/%Y  %H:%M:%S ")),
+        )
+        self.w["cabecera"].update(g)
+
+        if not self.cargando:
+            self.cuenta -= 1
+            if self.cuenta <= 0:
+                self.action_refrescar()
+        self.pintar_sistema()
+
+    def mover_cinta(self) -> None:
+        txt = self.cinta_txt
+        if not txt:
+            return
+        ancho = self.w["cinta"].size.width or 80
+        self.cinta_pos = (self.cinta_pos + 1) % len(txt)
+        rep = (txt * (ancho // len(txt) + 2))[self.cinta_pos:self.cinta_pos + ancho]
+        self.w["cinta"].update(rep)
+
+    # ── red ──
+    def action_refrescar(self) -> None:
+        if self.cargando:
+            return
+        self.cargando = True
+        self.cuenta = AUTO_SEG
+        simbolos = [p["simbolo"] for p in self.datos["posiciones"] if p.get("precio_manual") is None]
+        monedas = [p.get("moneda") for p in self.datos["posiciones"] if p.get("moneda")]
+        self.escribir(f"⟳ sincronizando {len(simbolos)} activos + mercado...")
+        self.cargar_precios(simbolos, monedas)
+
+    @work(thread=True, exclusive=True, group="red")
+    def cargar_precios(self, simbolos: list[str], monedas: list[str]) -> None:
+        cache, errores, mercado, fx = {}, [], {}, {}
+
+        def una(sim, rango="1y"):
+            try:
+                return sim, P.cotizacion(sim, rango), None
+            except Exception as e:  # noqa: BLE001
+                return sim, None, str(e)
+
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            for sim, res, err in ex.map(una, simbolos):
+                if res:
+                    cache[sim] = res
+                else:
+                    errores.append((sim, err))
+            for sim, res, _ in ex.map(lambda s: una(s, "5d"), [m[0] for m in MERCADO]):
+                if res:
+                    mercado[sim] = res
+            divisas = {c["moneda"] for c in cache.values()} | set(monedas)
+            divisas = [m for m in divisas if m and m != D.BASE]
+            for sim, res, err in ex.map(lambda m: una(f"{m}{D.BASE}=X", "5d"), divisas):
+                if res:
+                    fx[sim[:3]] = res["precio"]
+                else:
+                    errores.append((sim, err))
+        self.call_from_thread(self.aplicar, cache, fx, mercado, errores)
+
+    def aplicar(self, cache, fx, mercado, errores) -> None:
+        self.cargando = False
+        self.cache.update(cache)
+        self.fx.update(fx)
+        if mercado:
+            self.mercado = mercado
+        cambios = False
+        for p in self.datos["posiciones"]:
+            c = cache.get(p["simbolo"])
+            if c:
+                if not p.get("nombre") and c["nombre"]:
+                    p["nombre"] = c["nombre"]; cambios = True
+                if p.get("moneda") != c["moneda"]:
+                    p["moneda"] = c["moneda"]; cambios = True
+        if cambios:
+            self.guardar()
+        for sim, err in errores:
+            self.escribir(f"[{ROJO}]!! {sim}: {err}[/]")
+        if not cache and not mercado:
+            self.escribir(f"[{ROJO}]!! sin conexión con el mercado. Reintento en {AUTO_SEG}s[/]")
+        else:
+            self.ultima = datetime.now()
+            self.escribir(f"✓ sync OK · {len(cache)} activos · {len(mercado)} índices")
+        self.redibujar()
+
+    # ── pintado ──
+    def redibujar(self) -> None:
+        filas, tot = D.valorar(self.datos, self.cache, self.fx)
+        self.pintar_resumen(tot)
+        self.pintar_tabla(filas)
+        self.pintar_reparto(filas)
+        self.pintar_mercado()
+        self.pintar_graficos()
+        self.pintar_sistema()
+        self.construir_cinta(filas)
+
+    def pintar_resumen(self, tot) -> None:
+        t = Text()
+        t.append("  VALOR TOTAL   ", style=VERDE_OSC)
+        t.append(f"{eur(tot['valor'])} €\n", style=f"bold {VERDE}")
+        t.append("  INVERTIDO     ", style=VERDE_OSC)
+        t.append(f"{eur(tot['coste'])} €\n")
+        t.append("  GANANCIA      ", style=VERDE_OSC)
+        t.append(f"{eur(tot['pl'], signo=True)} €  ({pct(tot['plp'])}) {flecha(tot['pl'])}\n",
+                 style=f"bold {color(tot['pl'])}")
+        t.append("  HOY           ", style=VERDE_OSC)
+        t.append(f"{eur(tot['hoy'], signo=True)} €  ({pct(tot['hoyp'])}) {flecha(tot['hoy'])}\n",
+                 style=color(tot["hoy"]))
+        t.append("  REALIZADO     ", style=VERDE_OSC)
+        t.append(f"{eur(tot['realizado'], signo=True)} €", style=color(tot["realizado"]))
+        if tot["sin_precio"]:
+            t.append(f"\n  !! {tot['sin_precio']} sin precio (usa [p])", style=ROJO)
+        self.w["resumen"].update(t)
+
+    def pintar_tabla(self, filas) -> None:
+        tabla = self.w["tabla"]
+        tabla.clear()
+
+        def r(texto, estilo=VERDE):
+            return Text(texto, style=estilo, justify="right")
+
+        for f in filas:
+            p = f["p"]
+            manual = p.get("precio_manual") is not None
+            tabla.add_row(
+                Text(p["simbolo"], style=f"bold {VERDE}"),
+                Text((p.get("nombre") or "—")[:26], style=VERDE_OSC),
+                Text(p.get("tipo") or "—", style=VERDE_OSC),
+                r(eur(p["cantidad"], 4).rstrip("0").rstrip(",")),
+                r(eur(p["precio_medio"], 3)),
+                r(("✎" if manual else "") + (eur(f["precio"], 3) if f["precio"] else "—")
+                  + f" {f['moneda'] if f['moneda'] != D.BASE else ''}".rstrip()),
+                r(f"{flecha(f['hoyp'])} {pct(f['hoyp'])}", color(f["hoyp"])),
+                r(eur(f["valor"]), f"bold {VERDE}"),
+                r(eur(f["pl"], signo=True), color(f["pl"])),
+                r(pct(f["plp"]), color(f["plp"])),
+                r(pct(f["peso"], signo=False), VERDE_OSC),
+                key=p["simbolo"],
+            )
+        if filas:
+            idx = next((i for i, f in enumerate(filas) if f["p"]["simbolo"] == self.sel), 0)
+            self.sel = filas[idx]["p"]["simbolo"]
+            tabla.move_cursor(row=idx)
+        else:
+            self.sel = None
+        tabla.border_subtitle = f"{len(filas)} activos"
+
+    def pintar_reparto(self, filas) -> None:
+        panel = self.w["reparto"]
+        ancho = max(8, panel.size.width - 18) if panel.size.width else 12
+        t = Text()
+        tipos: dict[str, float] = {}
+        for f in filas:
+            if f["peso"]:
+                tipos[f["p"].get("tipo") or "otro"] = tipos.get(f["p"].get("tipo") or "otro", 0) + f["peso"]
+        t.append("POR TIPO\n", style=f"bold {VERDE}")
+        for tipo, w in sorted(tipos.items(), key=lambda x: -x[1]):
+            t.append(f"{tipo[:7]:<7} ", style=VERDE_OSC)
+            t.append(barra(w, ancho), style=VERDE)
+            t.append(f" {w:5.1f}%\n".replace(".", ","), style=VERDE_OSC)
+        t.append("\nPOR ACTIVO\n", style=f"bold {VERDE}")
+        for f in sorted([f for f in filas if f["peso"]], key=lambda f: -f["peso"])[:12]:
+            t.append(f"{f['p']['simbolo'][:7]:<7} ", style=VERDE_OSC)
+            t.append(barra(f["peso"], ancho), style=VERDE)
+            t.append(f" {f['peso']:5.1f}%\n".replace(".", ","), style=VERDE_OSC)
+        if not tipos:
+            t = Text("\n  ░░ SIN DATOS ░░", style=VERDE_OSC)
+        panel.update(t)
+
+    def pintar_mercado(self) -> None:
+        t = Text()
+        if not self.mercado:
+            t.append("\n  esperando señal...", style=VERDE_OSC)
+        for sim, nombre in MERCADO:
+            c = self.mercado.get(sim)
+            if not c:
+                continue
+            var = (c["precio"] / c["anterior"] - 1) * 100 if c.get("anterior") else None
+            t.append(f" {nombre:<13}", style=VERDE_OSC)
+            dec = 4 if sim.endswith("=X") else 2
+            t.append(f"{eur(c['precio'], dec):>12} ", style=VERDE)
+            t.append(f"{flecha(var)} {pct(var):>8}\n", style=color(var))
+        self.w["mercado"].update(t)
+
+    def pintar_sistema(self) -> None:
+        t = Text()
+        filas = [
+            ("ÚLT. SYNC", self.ultima.strftime("%H:%M:%S") if self.ultima else "--:--:--"),
+            ("PRÓX. SYNC", "en curso" if self.cargando else f"{max(self.cuenta, 0):>3} s"),
+            ("POSICIONES", str(len(self.datos["posiciones"]))),
+            ("OPERACIONES", str(len(self.datos["operaciones"]))),
+            ("RANGO GRÁF.", RANGOS[self.rango_i][0]),
+            ("DIVISA BASE", D.BASE),
+        ]
+        for k, v in filas:
+            t.append(f" {k:<12}", style=VERDE_OSC)
+            t.append(f"{v}\n", style=VERDE)
+        ruido = "".join(random.choice("01") for _ in range(22))
+        t.append(f" {ruido}", style="#004d00")
+        self.w["sistema"].update(t)
+
+    def pintar_graficos(self) -> None:
+        nombre_r, dias = RANGOS[self.rango_i]
+        ga = self.w["graf_activo"]
+        gc = self.w["graf_cartera"]
+        p = self.pos(self.sel)
+        if p:
+            ga.border_title = f"[ {p['simbolo']} · {nombre_r} ]"
+            if p.get("precio_manual") is not None:
+                ga.poner([], "")
+            else:
+                ga.poner(D.serie_activo(self.cache.get(p["simbolo"]), dias), p.get("moneda") or "")
+        else:
+            ga.border_title = "[ ACTIVO ]"
+            ga.poner([])
+        gc.border_title = f"[ CARTERA · {nombre_r} ]"
+        gc.poner(D.historial_cartera(self.datos, self.cache, self.fx, dias), "€")
+
+    def construir_cinta(self, filas) -> None:
+        trozos = []
+        for sim, nombre in MERCADO:
+            c = self.mercado.get(sim)
+            if c and c.get("anterior"):
+                var = (c["precio"] / c["anterior"] - 1) * 100
+                trozos.append(f"{nombre} {eur(c['precio'])} {flecha(var)}{pct(var)}")
+        for f in filas:
+            if f["hoyp"] is not None:
+                trozos.append(f"{f['p']['simbolo']} {eur(f['precio'])} {flecha(f['hoyp'])}{pct(f['hoyp'])}")
+        if trozos:
+            self.cinta_txt = "   ░   ".join(trozos) + "   ░▒▓   "
+
+    def on_data_table_row_highlighted(self, evento: DataTable.RowHighlighted) -> None:
+        if evento.row_key is not None and evento.row_key.value != self.sel:
+            self.sel = evento.row_key.value
+            self.pintar_graficos()
+
+    def on_resize(self, _evento) -> None:
+        self.call_after_refresh(self.redibujar)
+
+    # ── acciones ──
+    def action_rango(self) -> None:
+        self.rango_i = (self.rango_i + 1) % len(RANGOS)
+        self.pintar_graficos()
+        self.pintar_sistema()
+
+    def action_anadir(self) -> None:
+        campos = [
+            {"id": "simbolo", "etiqueta": "Ticker, ISIN o nombre",
+             "ayuda": "AAPL · SAN.MC · IE00B4L5Y983 · BTC-EUR"},
+            {"id": "cantidad", "etiqueta": "Cantidad (acciones / participaciones)", "numero": True},
+            {"id": "precio", "etiqueta": "Precio medio de compra (en la moneda del activo)",
+             "numero": True},
+            {"id": "tipo", "etiqueta": "Tipo (vacío = automático)", "obligatorio": False,
+             "ayuda": "accion / fondo / etf / cripto"},
+        ]
+
+        def hecho(r):
+            if r:
+                q = r["simbolo"].strip()
+                self.escribir(f"⌕ resolviendo «{q}»...")
+                self.resolver_y_anadir(q, r["cantidad"], r["precio"], (r.get("tipo") or "").lower())
+
+        self.push_screen(Formulario("AÑADIR COMPRA", campos), hecho)
+
+    @work(thread=True, group="resolver")
+    def resolver_y_anadir(self, q: str, cantidad: float, precio: float, tipo: str) -> None:
+        simbolo, info, alternativas = q.upper(), None, []
+        if not P.es_isin(q):
+            try:
+                info = P.cotizacion(simbolo)
+            except Exception:  # noqa: BLE001
+                info = None
+        if info is None:
+            try:
+                alternativas = P.buscar(q)
+            except Exception:  # noqa: BLE001
+                alternativas = []
+            for alt in alternativas:
+                try:
+                    info = P.cotizacion(alt["simbolo"])
+                    simbolo = alt["simbolo"]
+                    break
+                except Exception:  # noqa: BLE001
+                    continue
+        self.call_from_thread(self.anadir_posicion, simbolo, cantidad, precio, tipo, info,
+                              alternativas)
+
+    def anadir_posicion(self, simbolo, cantidad, precio, tipo, info, alternativas) -> None:
+        p = self.pos(simbolo)
+        if p:
+            total = p["cantidad"] + cantidad
+            p["precio_medio"] = (p["cantidad"] * p["precio_medio"] + cantidad * precio) / total
+            p["cantidad"] = total
+            if tipo:
+                p["tipo"] = tipo
+            self.escribir(f"+ {simbolo}: ampliada a {eur(total, 4)} · P.medio {eur(p['precio_medio'], 3)}")
+        else:
+            p = {
+                "simbolo": simbolo,
+                "nombre": (info or {}).get("nombre", ""),
+                "tipo": tipo or (info or {}).get("tipo") or "accion",
+                "cantidad": cantidad,
+                "precio_medio": precio,
+                "moneda": (info or {}).get("moneda", D.BASE),
+                "precio_manual": None,
+            }
+            self.datos["posiciones"].append(p)
+            self.escribir(f"+ [b]{simbolo}[/] añadida · {p['nombre'] or 'sin nombre'}")
+        if info:
+            self.cache[simbolo] = info
+            if info["moneda"] != D.BASE and info["moneda"] not in self.fx:
+                self.cuenta = 1  # pedir la divisa cuanto antes
+        else:
+            self.escribir(f"[{ROJO}]!! {simbolo} sin cotización en Yahoo → pulsa [p] para precio manual[/]")
+            if len(alternativas) > 1:
+                self.escribir("   otras coincidencias: " + ", ".join(a["simbolo"] for a in alternativas[1:5]))
+        D.registrar(self.datos, "compra", simbolo, cantidad, precio)
+        self.sel = simbolo
+        self.guardar()
+        self.redibujar()
+
+    def action_vender(self) -> None:
+        p = self.pos(self.sel)
+        if not p:
+            self.escribir("selecciona un activo en la tabla primero")
+            return
+        precio, _ = D.precio_actual(p, self.cache)
+
+        def hecho(r):
+            if not r:
+                return
+            cant = min(r["cantidad"], p["cantidad"])
+            t = D.tasa(p.get("moneda"), self.fx) or 1.0
+            ganancia = (r["precio"] - p["precio_medio"]) * cant * t
+            self.datos["realizado"] = self.datos.get("realizado", 0.0) + ganancia
+            p["cantidad"] -= cant
+            D.registrar(self.datos, "venta", p["simbolo"], cant, r["precio"],
+                        {"ganancia_eur": round(ganancia, 2)})
+            if p["cantidad"] <= 1e-9:
+                self.datos["posiciones"].remove(p)
+                self.sel = None
+            self.escribir(f"- {p['simbolo']}: vendidas {eur(cant, 4)} · resultado "
+                          f"[{color(ganancia)}]{eur(ganancia, signo=True)} €[/]")
+            self.guardar()
+            self.redibujar()
+
+        campos = [
+            {"id": "cantidad", "etiqueta": f"Cantidad a vender (tienes {eur(p['cantidad'], 4)})",
+             "valor": eur(p["cantidad"], 4).replace(".", ""), "numero": True},
+            {"id": "precio", "etiqueta": "Precio de venta",
+             "valor": eur(precio, 4).replace(".", "") if precio else "", "numero": True},
+        ]
+        self.push_screen(Formulario(f"VENDER {p['simbolo']}", campos), hecho)
+
+    def action_borrar(self) -> None:
+        p = self.pos(self.sel)
+        if not p:
+            return
+
+        def hecho(ok):
+            if ok:
+                self.datos["posiciones"].remove(p)
+                self.escribir(f"x {p['simbolo']} eliminada")
+                self.sel = None
+                self.guardar()
+                self.redibujar()
+
+        self.push_screen(Confirmar(
+            f"¿Borrar {p['simbolo']} de la cartera?\n(no cuenta como venta; usa [v] para vender)"),
+            hecho)
+
+    def action_precio_manual(self) -> None:
+        p = self.pos(self.sel)
+        if not p:
+            self.escribir("selecciona un activo en la tabla primero")
+            return
+
+        def hecho(r):
+            if r is None:
+                return
+            v = r.get("precio")
+            p["precio_manual"] = v if v not in ("", None) else None
+            if p["precio_manual"] is None:
+                self.escribir(f"✎ {p['simbolo']}: vuelve a precio automático")
+                self.cuenta = 1
+            else:
+                self.escribir(f"✎ {p['simbolo']}: precio manual {eur(v, 4)}")
+            self.guardar()
+            self.redibujar()
+
+        actual = p.get("precio_manual")
+        campos = [{"id": "precio", "etiqueta": "Precio actual (vacío = automático desde Yahoo)",
+                   "valor": eur(actual, 4).replace(".", "") if actual else "", "numero": True,
+                   "obligatorio": False}]
+        self.push_screen(Formulario(f"PRECIO MANUAL {p['simbolo']}", campos), hecho)
+
+    def action_buscar(self) -> None:
+        def hecho(r):
+            if r:
+                self.escribir(f"⌕ buscando «{r['q']}»...")
+                self.hacer_busqueda(r["q"])
+
+        self.push_screen(Formulario("BUSCAR ACTIVO",
+                                    [{"id": "q", "etiqueta": "Nombre, ticker o ISIN",
+                                      "ayuda": "ej: Santander · Vanguard Global Stock · IE00B03HCZ61"}]),
+                         hecho)
+
+    @work(thread=True, group="buscar")
+    def hacer_busqueda(self, q: str) -> None:
+        try:
+            res = P.buscar(q)
+        except Exception as e:  # noqa: BLE001
+            self.call_from_thread(self.escribir, f"[{ROJO}]!! búsqueda fallida: {e}[/]")
+            return
+
+        def mostrar():
+            if not res:
+                self.escribir("sin resultados")
+            for a in res:
+                self.escribir(f"  [b]{a['simbolo']:<14}[/] {a['nombre'][:30]} "
+                              f"[{VERDE_OSC}]{a['tipo']} · {a['mercado']}[/]")
+            if res:
+                self.escribir("→ copia el ticker y pulsa [a] para añadir")
+
+        self.call_from_thread(mostrar)
+
+    def action_operaciones(self) -> None:
+        ops = self.datos["operaciones"][-15:]
+        if not ops:
+            self.escribir("sin operaciones registradas")
+            return
+        self.escribir("[b]── ÚLTIMAS OPERACIONES ──[/]")
+        for o in ops:
+            signo = "+" if o["tipo"] == "compra" else "-"
+            extra = f" ({eur(o['ganancia_eur'], signo=True)} €)" if "ganancia_eur" in o else ""
+            self.escribir(f"  {o['fecha']} {signo}{o['tipo'][:3].upper()} {o['simbolo']} "
+                          f"{eur(o['cantidad'], 4)} @ {eur(o['precio'], 3)}{extra}")
+
+
+def actualizar() -> None:
+    """git pull del repo y reinstala solo si cambian las dependencias."""
+    import hashlib
+    import subprocess
+    from pathlib import Path
+
+    raiz = Path(__file__).resolve().parent.parent
+    if not (raiz / ".git").exists():
+        print(f"{raiz} no es un clon de git. Instala con: git clone https://github.com/svaronam/carteraCMD")
+        return
+    pyproject = raiz / "pyproject.toml"
+
+    def huella():
+        return hashlib.sha1(pyproject.read_bytes()).hexdigest() if pyproject.exists() else ""
+
+    antes = huella()
+    print(">> descargando actualizacion...")
+    if subprocess.run(["git", "-C", str(raiz), "pull", "--ff-only"]).returncode != 0:
+        print("!! git pull ha fallado (¿cambios locales en la carpeta?)")
+        return
+    if huella() != antes:
+        print(">> cambian las dependencias, reinstalando...")
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-e", str(raiz)])
+    print(">> listo. Escribe: cartera")
+
+
+def main() -> None:
+    if len(sys.argv) > 1 and sys.argv[1] in ("-v", "--version"):
+        print(f"cartera {__version__}")
+        return
+    if len(sys.argv) > 1 and sys.argv[1] in ("actualizar", "update", "-u"):
+        actualizar()
+        return
+    if len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help"):
+        print("Uso: cartera              abre el terminal de la cartera\n"
+              "     cartera actualizar   baja la última versión (git pull)\n"
+              f"Datos en: {D.ruta_datos()} (cámbialo con la variable CARTERA_DATA)")
+        return
+    CarteraApp().run()
+
+
+if __name__ == "__main__":
+    main()
