@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 BASE = "EUR"
@@ -28,6 +28,10 @@ def cargar() -> dict:
     datos.setdefault("posiciones", [])
     datos.setdefault("operaciones", [])
     datos.setdefault("realizado", 0.0)
+    for p in datos["posiciones"]:
+        # cada compra por separado (fecha opcional); las antiguas quedan sin fecha
+        if "compras" not in p:
+            p["compras"] = [{"fecha": None, "cantidad": p["cantidad"], "precio": p["precio_medio"]}]
     return datos
 
 
@@ -47,6 +51,46 @@ def num(texto: str) -> float:
     else:
         t = t.replace(",", ".")
     return float(t)
+
+
+def fecha(texto: str) -> str:
+    """dd/mm/aaaa, dd-mm-aaaa, dd/mm/aa o aaaa-mm-dd → 'aaaa-mm-dd'. Vacío = hoy."""
+    t = str(texto).strip()
+    if not t:
+        return date.today().isoformat()
+    for fmt in ("%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y", "%d/%m/%y", "%Y-%m-%d"):
+        try:
+            d = datetime.strptime(t, fmt).date()
+            break
+        except ValueError:
+            continue
+    else:
+        raise ValueError("fecha no válida")
+    if d > date.today():
+        raise ValueError("la fecha es futura")
+    return d.isoformat()
+
+
+def fecha_es(iso: str | None) -> str:
+    return datetime.strptime(iso, "%Y-%m-%d").strftime("%d/%m/%Y") if iso else "—"
+
+
+def primera_compra(p: dict) -> str | None:
+    fechas = [c["fecha"] for c in p.get("compras", []) if c.get("fecha")]
+    return min(fechas) if fechas else None
+
+
+def consumir_fifo(p: dict, cantidad: float) -> None:
+    """Quita la cantidad vendida de las compras más antiguas primero (sin fecha = más antigua)."""
+    compras = sorted(p.get("compras", []), key=lambda c: c.get("fecha") or "")
+    resto = cantidad
+    for c in compras:
+        if resto <= 1e-12:
+            break
+        usar = min(c["cantidad"], resto)
+        c["cantidad"] -= usar
+        resto -= usar
+    p["compras"] = [c for c in compras if c["cantidad"] > 1e-12]
 
 
 def tasa(moneda: str | None, fx: dict) -> float | None:

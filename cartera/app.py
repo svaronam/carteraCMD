@@ -142,7 +142,13 @@ class Formulario(ModalScreen):
             if not v and c.get("obligatorio", True):
                 self.error(f"Falta: {c['etiqueta']}")
                 return
-            if v and c.get("numero"):
+            if c.get("fecha"):
+                try:
+                    v = D.fecha(v)
+                except ValueError as e:
+                    self.error(f"{c['etiqueta']}: {e}")
+                    return
+            elif v and c.get("numero"):
                 try:
                     v = D.num(v)
                 except ValueError:
@@ -507,12 +513,15 @@ class CarteraApp(App):
         p = self.pos(self.sel)
         if p:
             ga.border_title = f"\\[ {p['simbolo']} · {nombre_r} ]"
+            primera = D.primera_compra(p)
+            ga.border_subtitle = f"comprada {D.fecha_es(primera)}" if primera else ""
             if p.get("precio_manual") is not None:
                 ga.poner([], "")
             else:
                 ga.poner(D.serie_activo(self.cache.get(p["simbolo"]), dias), p.get("moneda") or "")
         else:
             ga.border_title = "\\[ ACTIVO ]"
+            ga.border_subtitle = ""
             ga.poner([])
         gc.border_title = f"\\[ CARTERA · {nombre_r} ]"
         gc.poner(D.historial_cartera(self.datos, self.cache, self.fx, dias), "€")
@@ -551,6 +560,8 @@ class CarteraApp(App):
             {"id": "cantidad", "etiqueta": "Cantidad (acciones / participaciones)", "numero": True},
             {"id": "precio", "etiqueta": "Precio medio de compra (en la moneda del activo)",
              "numero": True},
+            {"id": "fecha", "etiqueta": "Fecha de compra (opcional, vacío = hoy)", "obligatorio": False,
+             "fecha": True, "ayuda": "dd/mm/aaaa"},
             {"id": "tipo", "etiqueta": "Tipo (vacío = automático)", "obligatorio": False,
              "ayuda": "accion / fondo / etf / cripto"},
         ]
@@ -559,12 +570,14 @@ class CarteraApp(App):
             if r:
                 q = r["simbolo"].strip()
                 self.escribir(f"⌕ resolviendo «{q}»...")
-                self.resolver_y_anadir(q, r["cantidad"], r["precio"], (r.get("tipo") or "").lower())
+                self.resolver_y_anadir(q, r["cantidad"], r["precio"], (r.get("tipo") or "").lower(),
+                                       r["fecha"])
 
         self.push_screen(Formulario("AÑADIR COMPRA", campos), hecho)
 
     @work(thread=True, group="resolver")
-    def resolver_y_anadir(self, q: str, cantidad: float, precio: float, tipo: str) -> None:
+    def resolver_y_anadir(self, q: str, cantidad: float, precio: float, tipo: str,
+                          fecha: str) -> None:
         simbolo, info, alternativas = q.upper(), None, []
         if not P.es_isin(q):
             try:
@@ -584,14 +597,16 @@ class CarteraApp(App):
                 except Exception:  # noqa: BLE001
                     continue
         self.call_from_thread(self.anadir_posicion, simbolo, cantidad, precio, tipo, info,
-                              alternativas)
+                              alternativas, fecha)
 
-    def anadir_posicion(self, simbolo, cantidad, precio, tipo, info, alternativas) -> None:
+    def anadir_posicion(self, simbolo, cantidad, precio, tipo, info, alternativas, fecha) -> None:
+        compra = {"fecha": fecha, "cantidad": cantidad, "precio": precio}
         p = self.pos(simbolo)
         if p:
             total = p["cantidad"] + cantidad
             p["precio_medio"] = (p["cantidad"] * p["precio_medio"] + cantidad * precio) / total
             p["cantidad"] = total
+            p.setdefault("compras", []).append(compra)
             if tipo:
                 p["tipo"] = tipo
             self.escribir(f"+ {simbolo}: ampliada a {eur(total, 4)} · P.medio {eur(p['precio_medio'], 3)}")
@@ -604,6 +619,7 @@ class CarteraApp(App):
                 "precio_medio": precio,
                 "moneda": (info or {}).get("moneda", D.BASE),
                 "precio_manual": None,
+                "compras": [compra],
             }
             self.datos["posiciones"].append(p)
             self.escribir(f"+ [b]{simbolo}[/] añadida · {p['nombre'] or 'sin nombre'}")
@@ -615,7 +631,7 @@ class CarteraApp(App):
             self.escribir(f"[{ROJO}]!! {simbolo} sin cotización en Yahoo → pulsa \\[p] para precio manual[/]")
             if len(alternativas) > 1:
                 self.escribir("   otras coincidencias: " + ", ".join(a["simbolo"] for a in alternativas[1:5]))
-        D.registrar(self.datos, "compra", simbolo, cantidad, precio)
+        D.registrar(self.datos, "compra", simbolo, cantidad, precio, {"fecha_compra": fecha})
         self.sel = simbolo
         self.guardar()
         self.redibujar()
@@ -635,6 +651,7 @@ class CarteraApp(App):
             ganancia = (r["precio"] - p["precio_medio"]) * cant * t
             self.datos["realizado"] = self.datos.get("realizado", 0.0) + ganancia
             p["cantidad"] -= cant
+            D.consumir_fifo(p, cant)
             D.registrar(self.datos, "venta", p["simbolo"], cant, r["precio"],
                         {"ganancia_eur": round(ganancia, 2)})
             if p["cantidad"] <= 1e-9:
@@ -734,6 +751,8 @@ class CarteraApp(App):
         for o in ops:
             signo = "+" if o["tipo"] == "compra" else "-"
             extra = f" ({eur(o['ganancia_eur'], signo=True)} €)" if "ganancia_eur" in o else ""
+            if o.get("fecha_compra"):
+                extra += f" · compra {D.fecha_es(o['fecha_compra'])}"
             self.escribir(f"  {o['fecha']} {signo}{o['tipo'][:3].upper()} {o['simbolo']} "
                           f"{eur(o['cantidad'], 4)} @ {eur(o['precio'], 3)}{extra}")
 
