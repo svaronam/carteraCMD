@@ -57,6 +57,7 @@ Para cambiar la combinación: clic derecho en el acceso directo → Propiedades 
 | Tecla | Acción |
 |---|---|
 | `a` | Añadir compra (ticker, ISIN o nombre · cantidad · precio · fecha opcional). Si ya la tienes, recalcula el precio medio y guarda la compra aparte con su fecha |
+| `e` | Editar el activo seleccionado: ticker, nombre, tipo, cantidad, precio medio y fecha de compra |
 | `v` | Vender parte o todo del activo seleccionado (suma al "Realizado") |
 | `d` | Borrar el activo seleccionado (sin contar como venta) |
 | `p` | Precio manual (para fondos que no estén en Yahoo). Vacío = volver a automático |

@@ -144,7 +144,7 @@ class Formulario(ModalScreen):
                 return
             if c.get("fecha"):
                 try:
-                    v = D.fecha(v)
+                    v = None if (not v and c.get("vacio_nada")) else D.fecha(v)
                 except ValueError as e:
                     self.error(f"{c['etiqueta']}: {e}")
                     return
@@ -199,6 +199,7 @@ class CarteraApp(App):
     TITLE = "CARTERA//TERMINAL"
     BINDINGS = [
         Binding("a", "anadir", "Añadir"),
+        Binding("e", "editar", "Editar"),
         Binding("v", "vender", "Vender"),
         Binding("d", "borrar", "Borrar"),
         Binding("p", "precio_manual", "Precio manual"),
@@ -276,7 +277,7 @@ class CarteraApp(App):
     def check_action(self, action, parameters):
         # con una ventana emergente abierta, las teclas del panel principal no hacen nada
         if isinstance(self.screen, ModalScreen) and action in {
-            "anadir", "vender", "borrar", "precio_manual", "buscar", "rango",
+            "anadir", "editar", "vender", "borrar", "precio_manual", "buscar", "rango",
             "refrescar", "operaciones", "quit"}:
             return False
         return True
@@ -643,6 +644,73 @@ class CarteraApp(App):
         self.sel = simbolo
         self.guardar()
         self.redibujar()
+
+    def action_editar(self) -> None:
+        p = self.pos(self.sel)
+        if not p:
+            self.escribir("selecciona un activo en la tabla primero")
+            return
+        compras = p.get("compras", [])
+        primera = D.primera_compra(p)
+
+        def num_txt(x, dec):
+            return eur(x, dec).replace(".", "").rstrip("0").rstrip(",")
+
+        campos = [
+            {"id": "simbolo", "etiqueta": "Ticker", "valor": p["simbolo"]},
+            {"id": "nombre", "etiqueta": "Nombre", "valor": p.get("nombre", ""), "obligatorio": False},
+            {"id": "tipo", "etiqueta": "Tipo (accion / fondo / etf / cripto)",
+             "valor": p.get("tipo", ""), "obligatorio": False},
+            {"id": "cantidad", "etiqueta": "Cantidad", "valor": num_txt(p["cantidad"], 6),
+             "numero": True},
+            {"id": "precio", "etiqueta": "Precio medio de compra",
+             "valor": num_txt(p["precio_medio"], 6), "numero": True},
+            {"id": "fecha", "etiqueta": "Fecha de compra (vacío = sin fecha)",
+             "valor": D.fecha_es(primera) if primera else "", "obligatorio": False,
+             "fecha": True, "vacio_nada": True, "ayuda": "dd/mm/aaaa"},
+        ]
+
+        def hecho(r):
+            if not r:
+                return
+            nuevo = r["simbolo"].strip().upper()
+            if nuevo != p["simbolo"] and self.pos(nuevo):
+                self.escribir(f"[{ROJO}]!! ya tienes {nuevo} en la cartera[/]")
+                return
+            cambios = []
+            if nuevo != p["simbolo"]:
+                cambios.append(f"ticker {p['simbolo']}→{nuevo}")
+                self.cache.pop(p["simbolo"], None)
+                p["simbolo"] = nuevo
+                self.sel = nuevo
+                self.cuenta = 1  # cotizar el ticker nuevo cuanto antes
+            if (r.get("nombre") or "") != p.get("nombre", ""):
+                p["nombre"] = r.get("nombre") or ""
+                cambios.append("nombre")
+            if (r.get("tipo") or "").lower() != p.get("tipo", ""):
+                p["tipo"] = (r.get("tipo") or "").lower() or "accion"
+                cambios.append("tipo")
+            mueve = (abs(r["cantidad"] - p["cantidad"]) > 1e-9
+                     or abs(r["precio"] - p["precio_medio"]) > 1e-9)
+            if mueve or r["fecha"] != primera:
+                if mueve and len(compras) > 1:
+                    self.escribir(f"   {len(compras)} compras unificadas en una sola")
+                p["cantidad"], p["precio_medio"] = r["cantidad"], r["precio"]
+                if len(compras) > 1 and not mueve:
+                    # solo cambia la fecha: se aplica a la compra más antigua
+                    min(compras, key=lambda c: c.get("fecha") or "")["fecha"] = r["fecha"]
+                else:
+                    p["compras"] = [{"fecha": r["fecha"], "cantidad": r["cantidad"],
+                                     "precio": r["precio"]}]
+                cambios.append("cantidad/precio/fecha")
+            if not cambios:
+                self.escribir("sin cambios")
+                return
+            self.escribir(f"✎ {p['simbolo']} editada: {', '.join(cambios)}")
+            self.guardar()
+            self.redibujar()
+
+        self.push_screen(Formulario(f"EDITAR {p['simbolo']}", campos), hecho)
 
     def action_vender(self) -> None:
         p = self.pos(self.sel)
