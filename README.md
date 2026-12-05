@@ -21,8 +21,10 @@ Precios en tiempo (casi) real desde Yahoo Finance, sin API key.
 
 Necesitas **Python 3.9 o superior** (marca *Add Python to PATH*) y **Git**.
 
+En PowerShell / Windows Terminal (en el cmd clásico cambia `cd ~` por `cd %USERPROFILE%`):
+
 ```
-cd %USERPROFILE%
+cd ~
 git clone https://github.com/svaronam/carteraCMD
 cd carteraCMD
 instalar.bat
