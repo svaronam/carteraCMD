@@ -105,6 +105,8 @@ def cotizacion(simbolo: str, rango: str = "1y") -> dict:
         "anterior": float(anterior) if anterior else None,
         "tipo": TIPOS_YAHOO.get(meta.get("instrumentType", ""), ""),
         "hist": hist,
+        # día de la última sesión con precio (para saber si "hoy" es hoy o el viernes)
+        "sesion": _fecha(meta.get("regularMarketTime") or (hist[-1][0] if hist else 0)).isoformat(),
     }
 
 

@@ -143,6 +143,9 @@ def valorar(datos: dict, cache: dict, fx: dict):
     tot["plp"] = (tot["pl"] / tot["coste"] * 100) if tot["coste"] else 0.0
     tot["hoyp"] = (tot["hoy"] / tot["ayer"] * 100) if tot["ayer"] else 0.0
     tot["realizado"] = datos.get("realizado", 0.0)
+    sesiones = [(cache.get(f["p"]["simbolo"]) or {}).get("sesion") for f in filas]
+    sesiones = [x for x in sesiones if x]
+    tot["sesion"] = max(sesiones) if sesiones else None
     return filas, tot
 
 

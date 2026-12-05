@@ -251,7 +251,7 @@ class CarteraApp(App):
         for sel, tit in titulos.items():
             self.query_one(sel).border_title = tit
         tabla = self.w["tabla"]
-        for col in ("TICKER", "NOMBRE", "TIPO", "CANT.", "P.MEDIO", "PRECIO", "HOY",
+        for col in ("TICKER", "NOMBRE", "TIPO", "CANT.", "P.MEDIO", "PRECIO", "DÍA",
                     "VALOR €", "G/P €", "G/P %", "PESO"):
             tabla.add_column(col, key=col)
         tabla.focus()
@@ -410,7 +410,15 @@ class CarteraApp(App):
         t.append("  GANANCIA      ", style=VERDE_OSC)
         t.append(f"{eur(tot['pl'], signo=True)} €  ({pct(tot['plp'])}) {flecha(tot['pl'])}\n",
                  style=f"bold {color(tot['pl'])}")
-        t.append("  HOY           ", style=VERDE_OSC)
+        hoy = datetime.now().date().isoformat()
+        if tot.get("sesion") and tot["sesion"] != hoy:
+            # mercado cerrado: lo que se muestra es la variación de la última sesión
+            d = datetime.strptime(tot["sesion"], "%Y-%m-%d")
+            dias = ["LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB", "DOM"]
+            etiqueta = f"{dias[d.weekday()]} {d.strftime('%d/%m')}"
+        else:
+            etiqueta = "HOY"
+        t.append(f"  {etiqueta:<14}", style=VERDE_OSC)
         t.append(f"{eur(tot['hoy'], signo=True)} €  ({pct(tot['hoyp'])}) {flecha(tot['hoy'])}\n",
                  style=color(tot["hoy"]))
         t.append("  REALIZADO     ", style=VERDE_OSC)
@@ -431,7 +439,7 @@ class CarteraApp(App):
             manual = p.get("precio_manual") is not None
             tabla.add_row(
                 Text(p["simbolo"], style=f"bold {VERDE}"),
-                Text((p.get("nombre") or "—")[:26], style=VERDE_OSC),
+                Text((p.get("nombre") or "—")[:18], style=VERDE_OSC),
                 Text(p.get("tipo") or "—", style=VERDE_OSC),
                 r(eur(p["cantidad"], 4).rstrip("0").rstrip(",")),
                 r(eur(p["precio_medio"], 3)),
