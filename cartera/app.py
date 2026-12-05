@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import random
+import time
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -31,7 +32,20 @@ MERCADO = [
     ("GC=F", "ORO"),
     ("BTC-EUR", "BTC/EUR"),
 ]
-RANGOS = [("1M", 30), ("3M", 90), ("6M", 182), ("1A", 365)]
+# tecla → rango. "yahoo" = se descarga aparte (range, interval); "paso" = segundos por punto
+RANGOS = [
+    {"id": "1D", "tecla": "1", "yahoo": ("1d", "5m"), "paso": 300},
+    {"id": "5D", "tecla": "2", "yahoo": ("5d", "30m"), "paso": 1800},
+    {"id": "1M", "tecla": "3", "dias": 30},
+    {"id": "3M", "tecla": "4", "dias": 91},
+    {"id": "6M", "tecla": "5", "dias": 182},
+    {"id": "YTD", "tecla": "6", "ytd": True},
+    {"id": "1A", "tecla": "7", "dias": 365},
+    {"id": "5A", "tecla": "8", "yahoo": ("5y", "1wk")},
+    {"id": "MAX", "tecla": "9", "yahoo": ("max", "1mo")},
+    {"id": "COMPRA", "tecla": "0", "compra": True},
+]
+OBJETIVOS = ["AMBAS", "ACTIVO", "CARTERA"]
 AUTO_SEG = 60
 
 CSS = f"""
@@ -205,6 +219,8 @@ class CarteraApp(App):
         Binding("p", "precio_manual", "Precio manual"),
         Binding("b", "buscar", "Buscar"),
         Binding("g", "rango", "Rango"),
+        Binding("x", "objetivo", "Gráf. activo/cartera"),
+        *[Binding(r["tecla"], f"rango({i})", r["id"], show=False) for i, r in enumerate(RANGOS)],
         Binding("r", "refrescar", "Refrescar"),
         Binding("o", "operaciones", "Operaciones"),
         Binding("q", "quit", "Salir"),
@@ -217,7 +233,12 @@ class CarteraApp(App):
         self.fx: dict = {}
         self.mercado: dict = {}
         self.sel: str | None = None
-        self.rango_i = 1
+        self.rango_a = 3          # gráfica del activo: 3M
+        self.rango_c = 3          # gráfica de la cartera: 3M
+        self.objetivo = 0         # a qué gráfica afectan las teclas 0-9 / g
+        self.extra: dict = {}     # (simbolo, fuente) -> histórico de rangos especiales
+        self.extra_t: dict = {}
+        self.pidiendo: set = set()
         self.ultima: datetime | None = None
         self.cuenta = 3
         self.cargando = False
@@ -277,7 +298,7 @@ class CarteraApp(App):
     def check_action(self, action, parameters):
         # con una ventana emergente abierta, las teclas del panel principal no hacen nada
         if isinstance(self.screen, ModalScreen) and action in {
-            "anadir", "editar", "vender", "borrar", "precio_manual", "buscar", "rango",
+            "anadir", "editar", "vender", "borrar", "precio_manual", "buscar", "rango", "objetivo",
             "refrescar", "operaciones", "quit"}:
             return False
         return True
@@ -468,7 +489,8 @@ class CarteraApp(App):
         tipos: dict[str, float] = {}
         for f in filas:
             if f["peso"]:
-                tipos[f["p"].get("tipo") or "otro"] = tipos.get(f["p"].get("tipo") or "otro", 0) + f["peso"]
+                k = D.norm_tipo(f["p"].get("tipo"))
+                tipos[k] = tipos.get(k, 0) + f["peso"]
         t.append("POR TIPO\n", style=f"bold {VERDE}")
         for tipo, w in sorted(tipos.items(), key=lambda x: -x[1]):
             t.append(f"{tipo[:7]:<7} ", style=VERDE_OSC)
@@ -505,7 +527,8 @@ class CarteraApp(App):
             ("PRÓX. SYNC", "en curso" if self.cargando else f"{max(self.cuenta, 0):>3} s"),
             ("POSICIONES", str(len(self.datos["posiciones"]))),
             ("OPERACIONES", str(len(self.datos["operaciones"]))),
-            ("RANGO GRÁF.", RANGOS[self.rango_i][0]),
+            ("RANGO A/C", f"{RANGOS[self.rango_a]['id']} / {RANGOS[self.rango_c]['id']}"),
+            ("0-9 →", OBJETIVOS[self.objetivo]),
             ("DIVISA BASE", D.BASE),
         ]
         for k, v in filas:
@@ -515,25 +538,101 @@ class CarteraApp(App):
         t.append(f" {ruido}", style="#004d00")
         self.w["sistema"].update(t)
 
+    # ── rangos de las gráficas ──
+    def plan_rango(self, i: int, primera: str | None):
+        """(desde_ts, fuente, paso). fuente None = histórico diario de 1 año ya descargado."""
+        r = RANGOS[i]
+        ahora = time.time()
+        if "yahoo" in r:
+            return 0, (r["id"], r["yahoo"]), r.get("paso")
+        if r.get("ytd"):
+            return datetime(datetime.now().year, 1, 1).timestamp(), None, None
+        if "dias" in r:
+            return ahora - r["dias"] * 86400, None, None
+        # desde la compra
+        if not primera:
+            return 0, ("MAX", ("max", "1mo")), None
+        desde = datetime.strptime(primera, "%Y-%m-%d").timestamp()
+        if desde >= ahora - 360 * 86400:
+            return desde, None, None
+        return desde, ("COMPRA", ("max", "1wk")), None
+
+    def serie(self, simbolo: str, fuente) -> list:
+        if fuente is None:
+            return (self.cache.get(simbolo) or {}).get("hist", [])
+        return self.extra.get((simbolo, fuente[0]), [])
+
+    def asegurar(self, fuente, simbolos: list[str]) -> None:
+        """Descarga en segundo plano el histórico de un rango especial si falta o está viejo."""
+        if fuente is None:
+            return
+        fid, (rango, intervalo) = fuente
+        caduca = 60 if intervalo.endswith("m") else 3600
+        faltan = [s for s in simbolos
+                  if (s, fid) not in self.pidiendo
+                  and time.time() - self.extra_t.get((s, fid), 0) > caduca]
+        if faltan:
+            self.pidiendo.update((s, fid) for s in faltan)
+            self.cargar_series(fid, rango, intervalo, faltan)
+
+    @work(thread=True, group="series")
+    def cargar_series(self, fid: str, rango: str, intervalo: str, simbolos: list[str]) -> None:
+        def una(sim):
+            try:
+                return sim, P.cotizacion(sim, rango, intervalo)["hist"]
+            except Exception:  # noqa: BLE001
+                return sim, None
+
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            res = dict(ex.map(una, simbolos))
+        self.call_from_thread(self.recibir_series, fid, res)
+
+    def recibir_series(self, fid: str, res: dict) -> None:
+        ahora = time.time()
+        for sim, hist in res.items():
+            self.pidiendo.discard((sim, fid))
+            self.extra_t[(sim, fid)] = ahora
+            if hist:
+                self.extra[(sim, fid)] = hist
+        self.pintar_graficos()
+
+    def barra_rangos(self, i: int, activa: bool) -> str:
+        partes = [f"[reverse]{r['id']}[/]" if j == i else r["id"] for j, r in enumerate(RANGOS)]
+        return ("◆ " if activa else "") + " ".join(partes)
+
     def pintar_graficos(self) -> None:
-        nombre_r, dias = RANGOS[self.rango_i]
         ga = self.w["graf_activo"]
         gc = self.w["graf_cartera"]
+        ra, rc = RANGOS[self.rango_a]["id"], RANGOS[self.rango_c]["id"]
+        ga.border_subtitle = self.barra_rangos(self.rango_a, self.objetivo in (0, 1))
+        gc.border_subtitle = self.barra_rangos(self.rango_c, self.objetivo in (0, 2))
+
         p = self.pos(self.sel)
         if p:
-            ga.border_title = f"\\[ {p['simbolo']} · {nombre_r} ]"
+            ga.border_title = f"\\[ {p['simbolo']} · {ra} ]"
             primera = D.primera_compra(p)
-            ga.border_subtitle = f"comprada {D.fecha_es(primera)}" if primera else ""
+            pie = (p.get("moneda") or "") + (f" · desde {D.fecha_es(primera)}" if primera else "")
             if p.get("precio_manual") is not None:
                 ga.poner([], "")
             else:
-                ga.poner(D.serie_activo(self.cache.get(p["simbolo"]), dias), p.get("moneda") or "")
+                desde, fuente, _ = self.plan_rango(self.rango_a, primera)
+                self.asegurar(fuente, [p["simbolo"]])
+                vals = [c for ts, c in self.serie(p["simbolo"], fuente) if ts >= desde]
+                ga.poner(vals, pie if vals or fuente is None else "cargando...")
         else:
             ga.border_title = "\\[ ACTIVO ]"
-            ga.border_subtitle = ""
             ga.poner([])
-        gc.border_title = f"\\[ CARTERA · {nombre_r} ]"
-        gc.poner(D.historial_cartera(self.datos, self.cache, self.fx, dias), "€")
+
+        gc.border_title = f"\\[ CARTERA · {rc} ]"
+        fechas = [f for f in (D.primera_compra(x) for x in self.datos["posiciones"]) if f]
+        desde, fuente, paso = self.plan_rango(self.rango_c, min(fechas) if fechas else None)
+        simbolos = [x["simbolo"] for x in self.datos["posiciones"] if x.get("precio_manual") is None]
+        self.asegurar(fuente, simbolos)
+        series = {sim: self.serie(sim, fuente) for sim in simbolos}
+        semillas = ({sim: (self.cache.get(sim) or {}).get("anterior") for sim in simbolos}
+                    if paso else None)
+        gc.poner(D.historial_cartera(self.datos, self.cache, series, self.fx, desde, paso, semillas),
+                 "€")
 
     def construir_cinta(self, filas) -> None:
         trozos = []
@@ -557,8 +656,21 @@ class CarteraApp(App):
         self.call_after_refresh(self.redibujar)
 
     # ── acciones ──
-    def action_rango(self) -> None:
-        self.rango_i = (self.rango_i + 1) % len(RANGOS)
+    def action_rango(self, i: int | None = None) -> None:
+        """Teclas 0-9: rango directo. g: siguiente rango."""
+        if i is None:
+            base = self.rango_a if self.objetivo == 1 else self.rango_c
+            i = (base + 1) % len(RANGOS)
+        if self.objetivo in (0, 1):
+            self.rango_a = i
+        if self.objetivo in (0, 2):
+            self.rango_c = i
+        self.pintar_graficos()
+        self.pintar_sistema()
+
+    def action_objetivo(self) -> None:
+        self.objetivo = (self.objetivo + 1) % len(OBJETIVOS)
+        self.escribir(f"teclas 0-9 → gráfica: {OBJETIVOS[self.objetivo]}")
         self.pintar_graficos()
         self.pintar_sistema()
 

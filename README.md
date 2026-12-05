@@ -62,7 +62,9 @@ Para cambiar la combinación: clic derecho en el acceso directo → Propiedades 
 | `d` | Borrar el activo seleccionado (sin contar como venta) |
 | `p` | Precio manual (para fondos que no estén en Yahoo). Vacío = volver a automático |
 | `b` | Buscar un activo por nombre o ISIN para saber su ticker |
-| `g` | Cambiar rango de las gráficas: 1M · 3M · 6M · 1A |
+| `1`…`9`, `0` | Rango de las gráficas: 1D · 5D · 1M · 3M · 6M · YTD · 1A · 5A · MAX · desde la compra |
+| `g` | Siguiente rango |
+| `x` | A qué gráfica afectan los rangos: las dos · solo activo · solo cartera (◆ marca cuál) |
 | `r` | Refrescar ya (se refresca solo cada 60 s) |
 | `o` | Ver las últimas operaciones en el log |
 | `↑ ↓` | Moverte por la tabla (la gráfica de la izquierda muestra el activo seleccionado) |

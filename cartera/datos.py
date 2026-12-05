@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import time
+import unicodedata
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -153,18 +154,23 @@ def _dia(ts: int):
     return datetime.fromtimestamp(ts, timezone.utc).date()
 
 
-def serie_activo(cache_item: dict | None, dias: int) -> list[float]:
-    if not cache_item:
-        return []
-    desde = time.time() - dias * 86400
-    return [c for t, c in cache_item.get("hist", []) if t >= desde]
+def norm_tipo(tipo: str | None) -> str:
+    """'Acción' y 'accion' cuentan como el mismo tipo."""
+    t = unicodedata.normalize("NFKD", (tipo or "").strip().lower())
+    return "".join(c for c in t if not unicodedata.combining(c)) or "accion"
 
 
-def historial_cartera(datos: dict, cache: dict, fx: dict, dias: int) -> list[float]:
-    """Valor diario de la cartera actual en el periodo (con las posiciones de hoy)."""
-    desde = _dia(int(time.time() - dias * 86400))
+def historial_cartera(datos: dict, cache: dict, series: dict, fx: dict, desde_ts: float,
+                      paso: int | None = None, semillas: dict | None = None) -> list[float]:
+    """Valor de la cartera actual a lo largo del rango.
+
+    series: {simbolo: [(ts, cierre)]}. paso: segundos por punto (intradía) o None (por día).
+    semillas: {simbolo: cierre anterior} para que el intradía empiece con todos los activos.
+    """
+    clave = (lambda ts: int(ts) // paso) if paso else _dia
+    corte = clave(int(desde_ts))
     constante = 0.0
-    mapas = []
+    mapas, inicio = [], []
     for p in datos["posiciones"]:
         c = cache.get(p["simbolo"]) or {}
         t = tasa(c.get("moneda") or p.get("moneda"), fx)
@@ -173,19 +179,23 @@ def historial_cartera(datos: dict, cache: dict, fx: dict, dias: int) -> list[flo
         if p.get("precio_manual") is not None:
             constante += p["cantidad"] * p["precio_manual"] * t
             continue
-        if not c.get("hist"):
+        hist = series.get(p["simbolo"])
+        if not hist:
             continue
-        mapas.append({_dia(ts): cierre * p["cantidad"] * t for ts, cierre in c["hist"]})
+        q = p["cantidad"] * t
+        mapas.append({clave(ts): cierre * q for ts, cierre in hist})
+        sem = (semillas or {}).get(p["simbolo"])
+        inicio.append(sem * q if sem else None)
     if not mapas:
         return []
-    fechas = sorted({d for m in mapas for d in m})
-    ultimo = [None] * len(mapas)
+    claves = sorted({k for m in mapas for k in m})
+    ultimo = list(inicio)
     serie = []
-    for d in fechas:
+    for k in claves:
         for i, m in enumerate(mapas):
-            if d in m:
-                ultimo[i] = m[d]
-        if d >= desde and all(u is not None for u in ultimo):
+            if k in m:
+                ultimo[i] = m[k]
+        if k >= corte and all(u is not None for u in ultimo):
             serie.append(sum(ultimo) + constante)
     return serie
 

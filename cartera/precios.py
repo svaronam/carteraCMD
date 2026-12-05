@@ -58,9 +58,9 @@ def _fecha(ts: int):
     return datetime.fromtimestamp(ts, timezone.utc).date()
 
 
-def cotizacion(simbolo: str, rango: str = "1y") -> dict:
-    """Precio actual, cierre anterior e histórico diario de un símbolo."""
-    ruta = f"/v8/finance/chart/{quote(simbolo)}?range={rango}&interval=1d"
+def cotizacion(simbolo: str, rango: str = "1y", intervalo: str = "1d") -> dict:
+    """Precio actual, cierre anterior e histórico de un símbolo."""
+    ruta = f"/v8/finance/chart/{quote(simbolo)}?range={rango}&interval={intervalo}"
     datos = _get(ruta)
     chart = datos.get("chart") or {}
     if chart.get("error") or not chart.get("result"):
