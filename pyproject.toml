@@ -13,7 +13,7 @@ dependencies = ["textual>=0.86"]
 cartera = "cartera.app:main"
 
 [tool.setuptools]
-packages = ["cartera"]
+packages = ["cartera", "cartera.web"]
 
 [tool.setuptools.package-data]
-cartera = ["web/*.html"]
+"cartera.web" = ["*.html"]
