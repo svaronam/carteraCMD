@@ -23,7 +23,7 @@ android {
             create("fija") {
                 storeFile = clave
                 storePassword = System.getenv("KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("KEYSTORE_ALIAS") ?: "pimonitor"
+                keyAlias = System.getenv("KEYSTORE_ALIAS") ?: "cartera"
                 keyPassword = System.getenv("KEYSTORE_PASSWORD")
             }
         }

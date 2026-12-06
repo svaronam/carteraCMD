@@ -12,7 +12,7 @@ jobs:
       KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
-      - name: Clave de firma (secretos KEYSTORE_BASE64 y KEYSTORE_PASSWORD, los mismos que Pi Monitor)
+      - name: Clave de firma (secretos KEYSTORE_BASE64 y KEYSTORE_PASSWORD)
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
