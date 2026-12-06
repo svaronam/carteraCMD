@@ -62,6 +62,7 @@ Por defecto la ventana se abre con **200 × 50 caracteres**. Para otro tamaño: 
 |---|---|
 | `a` | Añadir compra (ticker, ISIN o nombre · cantidad · precio · fecha opcional). Si ya la tienes, recalcula el precio medio y guarda la compra aparte con su fecha |
 | `e` | Editar el activo seleccionado: ticker, nombre, tipo, cantidad, precio medio y fecha de compra |
+| `c` | Añadir o cambiar un saldo de efectivo (por broker y moneda). Saldo 0 = quitarlo |
 | `v` | Vender parte o todo del activo seleccionado (suma al "Realizado") |
 | `d` | Borrar el activo seleccionado (sin contar como venta) |
 | `p` | Precio manual (para fondos que no estén en Yahoo). Vacío = volver a automático |

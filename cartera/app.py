@@ -245,6 +245,7 @@ class CarteraApp(App):
     BINDINGS = [
         Binding("a", "anadir", "Añadir"),
         Binding("e", "editar", "Editar"),
+        Binding("c", "efectivo", "Efectivo"),
         Binding("v", "vender", "Vender"),
         Binding("d", "borrar", "Borrar"),
         Binding("p", "precio_manual", "Precio manual"),
@@ -337,7 +338,7 @@ class CarteraApp(App):
     def check_action(self, action, parameters):
         # con una ventana emergente abierta, las teclas del panel principal no hacen nada
         if isinstance(self.screen, ModalScreen) and action in {
-            "anadir", "editar", "vender", "borrar", "mover", "precio_manual", "buscar", "rango", "objetivo",
+            "anadir", "editar", "efectivo", "vender", "borrar", "mover", "precio_manual", "buscar", "rango", "objetivo",
             "refrescar", "operaciones", "horarios", "filtro", "tarta", "quit"}:
             return False
         return True
@@ -399,7 +400,8 @@ class CarteraApp(App):
             return
         self.cargando = True
         self.cuenta = AUTO_SEG
-        simbolos = [p["simbolo"] for p in self.datos["posiciones"] if p.get("precio_manual") is None]
+        simbolos = [p["simbolo"] for p in self.datos["posiciones"]
+                    if p.get("precio_manual") is None and not D.es_efectivo(p)]
         monedas = [p.get("moneda") for p in self.datos["posiciones"] if p.get("moneda")]
         self.escribir(f"⟳ sincronizando {len(simbolos)} activos + mercado...")
         self.cargar_precios(simbolos, monedas)
@@ -488,6 +490,9 @@ class CarteraApp(App):
         t.append(f"  {etiqueta:<14}", style=VERDE_OSC)
         t.append(f"{eur(tot['hoy'], signo=True)} €  ({pct(tot['hoyp'])}) {flecha(tot['hoy'])}\n",
                  style=color(tot["hoy"]))
+        if tot.get("efectivo"):
+            t.append("  EFECTIVO      ", style=VERDE_OSC)
+            t.append(f"{eur(tot['efectivo'])} €\n")
         t.append("  REALIZADO     ", style=VERDE_OSC)
         t.append(f"{eur(tot['realizado'], signo=True)} €", style=color(tot["realizado"]))
         if tot["sin_precio"]:
@@ -503,6 +508,19 @@ class CarteraApp(App):
 
         for f in filas:
             p = f["p"]
+            if D.es_efectivo(p):
+                mon = p.get("moneda") or D.BASE
+                tabla.add_row(
+                    Text(p["simbolo"], style=f"bold {VERDE}"),
+                    Text((p.get("nombre") or "efectivo")[:14], style=VERDE_OSC),
+                    Text("$ efectivo", style=VERDE_OSC),
+                    r(f"{eur(p['cantidad'])} {mon}"), r("—", VERDE_OSC), r("—", VERDE_OSC),
+                    r("—", VERDE_OSC), r(eur(f["valor"]), f"bold {VERDE}"),
+                    r("—", VERDE_OSC), r("—", VERDE_OSC),
+                    r(pct(f["peso"], signo=False), VERDE_OSC),
+                    key=p["simbolo"],
+                )
+                continue
             manual = p.get("precio_manual") is not None
             tabla.add_row(
                 Text(p["simbolo"], style=f"bold {VERDE}"),
@@ -626,7 +644,7 @@ class CarteraApp(App):
 
         sel = [f for f in filas if f["valor"]]
         if filtro == "ACCIONES":
-            sel = [f for f in sel if not es_fondo(f)]
+            sel = [f for f in sel if not es_fondo(f) and not D.es_efectivo(f["p"])]
         elif filtro == "FONDOS":
             sel = [f for f in sel if es_fondo(f)]
         total = sum(f["valor"] for f in sel)
@@ -817,7 +835,8 @@ class CarteraApp(App):
         gc.border_title = f"\\[ CARTERA · {rc} ]"
         fechas = [f for f in (D.primera_compra(x) for x in self.datos["posiciones"]) if f]
         desde, fuente, paso = self.plan_rango(self.rango_c, min(fechas) if fechas else None)
-        simbolos = [x["simbolo"] for x in self.datos["posiciones"] if x.get("precio_manual") is None]
+        simbolos = [x["simbolo"] for x in self.datos["posiciones"]
+                    if x.get("precio_manual") is None and not D.es_efectivo(x)]
         self.asegurar(fuente, simbolos)
         series = {sim: self.serie(sim, fuente) for sim in simbolos}
         semillas = ({sim: (self.cache.get(sim) or {}).get("anterior") for sim in simbolos}
@@ -968,10 +987,56 @@ class CarteraApp(App):
         self.guardar()
         self.redibujar()
 
+    def action_efectivo(self) -> None:
+        """Añade o actualiza un saldo de efectivo (por broker y moneda)."""
+        sel = self.pos(self.sel)
+        actual = sel if sel and D.es_efectivo(sel) else None
+        campos = [
+            {"id": "broker", "etiqueta": "Dónde está (IBKR, MyInvestor, DEGIRO…)", "obligatorio": False,
+             "valor": (actual or {}).get("nombre", "")},
+            {"id": "importe", "etiqueta": "Saldo", "numero": True, "cero_ok": True,
+             "valor": eur(actual["cantidad"]).replace(".", "") if actual else ""},
+            {"id": "moneda", "etiqueta": "Moneda", "valor": (actual or {}).get("moneda", D.BASE)},
+        ]
+
+        def hecho(r):
+            if not r:
+                return
+            moneda = r["moneda"].strip().upper()[:3] or D.BASE
+            broker = (r.get("broker") or "").strip()
+            simbolo = f"CASH-{moneda}" + (f"-{broker.upper().replace(' ', '')[:10]}" if broker else "")
+            p = actual or self.pos(simbolo)
+            if r["importe"] == 0 and p:
+                self.datos["posiciones"].remove(p)
+                self.escribir(f"$ {p['simbolo']} eliminado (saldo 0)")
+                self.sel = None
+            elif p:
+                p.update({"simbolo": simbolo, "nombre": broker, "cantidad": r["importe"], "moneda": moneda})
+                self.sel = simbolo
+                self.escribir(f"$ {simbolo}: saldo {eur(r['importe'])} {moneda}")
+            else:
+                self.datos["posiciones"].append({
+                    "simbolo": simbolo, "nombre": broker, "tipo": "efectivo",
+                    "cantidad": r["importe"], "precio_medio": 1.0, "moneda": moneda,
+                    "precio_manual": None, "compras": []})
+                self.sel = simbolo
+                self.escribir(f"$ efectivo añadido: {eur(r['importe'])} {moneda}"
+                              + (f" en {broker}" if broker else ""))
+            if moneda != D.BASE and moneda not in self.fx:
+                self.cuenta = 1  # pedir el cambio de divisa cuanto antes
+            self.guardar()
+            self.redibujar()
+
+        titulo = f"EFECTIVO {actual['simbolo']}" if actual else "AÑADIR EFECTIVO"
+        self.push_screen(Formulario(titulo, campos), hecho)
+
     def action_editar(self) -> None:
         p = self.pos(self.sel)
         if not p:
             self.escribir("selecciona un activo en la tabla primero")
+            return
+        if D.es_efectivo(p):
+            self.action_efectivo()
             return
         compras = p.get("compras", [])
         primera = D.primera_compra(p)
@@ -1040,6 +1105,9 @@ class CarteraApp(App):
         if not p:
             self.escribir("selecciona un activo en la tabla primero")
             return
+        if D.es_efectivo(p):
+            self.escribir("para cambiar el saldo de efectivo usa \\[c] o \\[e]")
+            return
         precio, _ = D.precio_actual(p, self.cache)
 
         def hecho(r):
@@ -1090,6 +1158,9 @@ class CarteraApp(App):
         p = self.pos(self.sel)
         if not p:
             self.escribir("selecciona un activo en la tabla primero")
+            return
+        if D.es_efectivo(p):
+            self.escribir("el efectivo no tiene precio: usa \\[c] para cambiar el saldo")
             return
 
         def hecho(r):

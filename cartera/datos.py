@@ -94,6 +94,10 @@ def consumir_fifo(p: dict, cantidad: float) -> None:
     p["compras"] = [c for c in compras if c["cantidad"] > 1e-12]
 
 
+def es_efectivo(p: dict) -> bool:
+    return p.get("tipo") == "efectivo"
+
+
 def tasa(moneda: str | None, fx: dict) -> float | None:
     if not moneda or moneda == BASE:
         return 1.0
@@ -111,8 +115,22 @@ def precio_actual(p: dict, cache: dict):
 
 def valorar(datos: dict, cache: dict, fx: dict):
     filas = []
-    tot = {"valor": 0.0, "coste": 0.0, "hoy": 0.0, "ayer": 0.0, "sin_precio": 0}
+    tot = {"valor": 0.0, "coste": 0.0, "hoy": 0.0, "ayer": 0.0, "sin_precio": 0, "efectivo": 0.0}
     for p in datos["posiciones"]:
+        if es_efectivo(p):
+            moneda = p.get("moneda") or BASE
+            t = tasa(moneda, fx)
+            f = {"p": p, "moneda": moneda, "precio": None, "valor": None, "coste": None,
+                 "pl": None, "plp": None, "hoy": None, "hoyp": None, "peso": None}
+            if t is None:
+                tot["sin_precio"] += 1
+            else:
+                f["valor"] = p["cantidad"] * t
+                tot["valor"] += f["valor"]
+                tot["efectivo"] += f["valor"]
+                tot["ayer"] += f["valor"]
+            filas.append(f)
+            continue
         c = cache.get(p["simbolo"]) or {}
         moneda = c.get("moneda") or p.get("moneda") or BASE
         t = tasa(moneda, fx)
@@ -140,7 +158,7 @@ def valorar(datos: dict, cache: dict, fx: dict):
     for f in filas:
         if f["valor"] is not None and tot["valor"]:
             f["peso"] = f["valor"] / tot["valor"] * 100
-    tot["pl"] = tot["valor"] - tot["coste"]
+    tot["pl"] = tot["valor"] - tot["efectivo"] - tot["coste"]  # el efectivo no da ganancia
     tot["plp"] = (tot["pl"] / tot["coste"] * 100) if tot["coste"] else 0.0
     tot["hoyp"] = (tot["hoy"] / tot["ayer"] * 100) if tot["ayer"] else 0.0
     tot["realizado"] = datos.get("realizado", 0.0)
@@ -175,6 +193,9 @@ def historial_cartera(datos: dict, cache: dict, series: dict, fx: dict, desde_ts
         c = cache.get(p["simbolo"]) or {}
         t = tasa(c.get("moneda") or p.get("moneda"), fx)
         if t is None:
+            continue
+        if es_efectivo(p):
+            constante += p["cantidad"] * t
             continue
         if p.get("precio_manual") is not None:
             constante += p["cantidad"] * p["precio_manual"] * t
