@@ -3,6 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// Número de compilación de GitHub Actions: cada APK nueva tiene un versionCode mayor.
+val run = (System.getenv("GITHUB_RUN_NUMBER") ?: "0").toInt()
+// Clave fija (secretos de GitHub): así cada APK se instala encima de la anterior sin desinstalar.
+val clave = file("cartera.keystore")
+
 android {
     namespace = "com.sergio.cartera"
     compileSdk = 35
@@ -10,10 +15,21 @@ android {
         applicationId = "com.sergio.cartera"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 10 + run
+        versionName = "1.1.$run"
+    }
+    signingConfigs {
+        if (clave.exists()) {
+            create("fija") {
+                storeFile = clave
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEYSTORE_ALIAS") ?: "pimonitor"
+                keyPassword = System.getenv("KEYSTORE_PASSWORD")
+            }
+        }
     }
     buildTypes {
+        getByName("debug") { if (clave.exists()) signingConfig = signingConfigs.getByName("fija") }
         release { isMinifyEnabled = false }
     }
     compileOptions {
