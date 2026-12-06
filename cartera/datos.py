@@ -16,7 +16,70 @@ def ruta_datos() -> Path:
     return Path(env) if env else Path.home() / ".cartera" / "cartera.json"
 
 
+class Conflicto(Exception):
+    """La cartera del servidor ha cambiado (p. ej. desde el móvil) desde la última lectura."""
+
+
+def ruta_config() -> Path:
+    return ruta_datos().parent / "config.json"
+
+
+FORZAR_LOCAL = False  # el propio servidor de la Pi siempre usa su archivo
+
+
+def remoto():
+    """(url, clave) si el PC está conectado al servidor de la Pi; si no, None."""
+    if FORZAR_LOCAL:
+        return None
+    url, clave = os.environ.get("CARTERA_SERVIDOR"), os.environ.get("CARTERA_CLAVE")
+    if not url:
+        try:
+            cfg = json.loads(ruta_config().read_text(encoding="utf-8"))
+            url, clave = cfg.get("servidor"), cfg.get("clave")
+        except (OSError, ValueError):
+            return None
+    return (url.rstrip("/"), clave or "") if url else None
+
+
+def _peticion(metodo: str, ruta: str, cuerpo=None, timeout: int = 10):
+    import urllib.request
+    url, clave = remoto()
+    datos = json.dumps(cuerpo, ensure_ascii=False).encode("utf-8") if cuerpo is not None else None
+    req = urllib.request.Request(url + ruta, data=datos, method=metodo,
+                                 headers={"X-Clave": clave, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def _normalizar(datos: dict) -> dict:
+    datos.setdefault("posiciones", [])
+    datos.setdefault("operaciones", [])
+    datos.setdefault("realizado", 0.0)
+    for p in datos["posiciones"]:
+        if "compras" not in p:
+            p["compras"] = [{"fecha": None, "cantidad": p["cantidad"], "precio": p["precio_medio"]}]
+    return datos
+
+
+def _copia_local() -> Path:
+    return ruta_datos().parent / "copia_servidor.json"
+
+
 def cargar() -> dict:
+    if remoto():
+        try:
+            datos = _normalizar(_peticion("GET", "/api/datos"))
+            _copia_local().parent.mkdir(parents=True, exist_ok=True)
+            _copia_local().write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
+            return datos
+        except Exception:  # noqa: BLE001  sin conexión: última copia, solo lectura
+            try:
+                datos = json.loads(_copia_local().read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                datos = {}
+            datos = _normalizar(datos)
+            datos["_sin_conexion"] = True
+            return datos
     ruta = ruta_datos()
     datos = {}
     if ruta.exists():
@@ -37,6 +100,21 @@ def cargar() -> dict:
 
 
 def guardar(datos: dict) -> None:
+    if remoto():
+        import urllib.error
+        if datos.get("_sin_conexion"):
+            raise OSError("sin conexión con el servidor: los cambios no se pueden guardar")
+        envio = {k: v for k, v in datos.items() if not k.startswith("_") or k == "_version"}
+        try:
+            r = _peticion("PUT", "/api/datos", envio)
+        except urllib.error.HTTPError as e:
+            if e.code == 409:
+                raise Conflicto() from e
+            raise OSError(f"el servidor respondió {e.code}") from e
+        except (urllib.error.URLError, TimeoutError) as e:
+            raise OSError(f"sin conexión con el servidor ({e})") from e
+        datos["_version"] = r["version"]
+        return
     ruta = ruta_datos()
     ruta.parent.mkdir(parents=True, exist_ok=True)
     tmp = ruta.with_suffix(".tmp")

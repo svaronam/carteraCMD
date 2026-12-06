@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Cartera" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#00FF41</item>
+        <item name="colorOnPrimary">#000000</item>
+        <item name="android:colorBackground">#000000</item>
+        <item name="android:statusBarColor">#002A0A</item>
+        <item name="android:navigationBarColor">#001A06</item>
+    </style>
+</resources>

@@ -2,3 +2,7 @@ __pycache__/
 *.egg-info/
 build/
 dist/
+android/.gradle/
+android/build/
+android/app/build/
+local.properties

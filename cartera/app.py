@@ -327,6 +327,13 @@ class CarteraApp(App):
         ]
         for i, linea in enumerate(arranque):
             self.set_timer(0.15 * i, lambda l=linea: self.escribir(l))
+        if D.remoto():
+            url = D.remoto()[0]
+            if self.datos.get("_sin_conexion"):
+                self.set_timer(0.9, lambda: self.escribir(
+                    f"[{ROJO}]!! sin conexión con {url}: copia local, SOLO LECTURA[/]"))
+            else:
+                self.set_timer(0.9, lambda: self.escribir(f"enlace con el servidor {url} ... [b]OK[/]"))
         if not self.datos["posiciones"]:
             self.set_timer(1.0, lambda: self.escribir(
                 "[b]cartera vacía[/] → pulsa [reverse] a [/] para añadir tu primera compra"))
@@ -357,6 +364,12 @@ class CarteraApp(App):
     def guardar(self) -> None:
         try:
             D.guardar(self.datos)
+        except D.Conflicto:
+            # alguien (el móvil) cambió la cartera: se recarga la del servidor
+            self.datos = D.cargar()
+            self.escribir(f"[{ROJO}]!! la cartera cambió desde el móvil: recargada. "
+                          f"Repite la última operación.[/]")
+            self.redibujar()
         except OSError as e:
             self.escribir(f"[{ROJO}]!! error guardando: {e}[/]")
 
@@ -436,10 +449,22 @@ class CarteraApp(App):
                     fx[sim[:3]] = res["precio"]
                 else:
                     errores.append((sim, err))
-        self.call_from_thread(self.aplicar, cache, fx, mercado, errores)
+        remotos = None
+        if D.remoto():
+            try:
+                remotos = D.cargar()
+            except Exception:  # noqa: BLE001
+                remotos = None
+        self.call_from_thread(self.aplicar, cache, fx, mercado, errores, remotos)
 
-    def aplicar(self, cache, fx, mercado, errores) -> None:
+    def aplicar(self, cache, fx, mercado, errores, remotos=None) -> None:
         self.cargando = False
+        # cambios hechos desde el móvil: se recogen si no hay una ventana emergente abierta
+        if (remotos and not remotos.get("_sin_conexion")
+                and remotos.get("_version") != self.datos.get("_version")
+                and not isinstance(self.screen, ModalScreen)):
+            self.datos = remotos
+            self.escribir("⇣ cambios recibidos del servidor (móvil)")
         self.cache.update(cache)
         self.fx.update(fx)
         if mercado:
@@ -1266,6 +1291,16 @@ def main() -> None:
     if len(sys.argv) > 1 and sys.argv[1] in ("-v", "--version"):
         print(f"cartera {__version__}")
         return
+    if len(sys.argv) > 1 and sys.argv[1] == "conectar":
+        conectar(sys.argv[2:])
+        return
+    if len(sys.argv) > 1 and sys.argv[1] == "desconectar":
+        try:
+            D.ruta_config().unlink()
+            print(">> desconectado: el programa vuelve a usar la cartera de este PC")
+        except OSError:
+            print(">> no estaba conectado a ningún servidor")
+        return
     if len(sys.argv) > 1 and sys.argv[1] in ("actualizar", "update", "-u"):
         actualizar()
         return
@@ -1273,12 +1308,49 @@ def main() -> None:
         print("Uso: cartera              abre el terminal de la cartera (en ventana grande)\n"
               "     cartera --aqui       ábrelo en esta misma ventana, sin cambiar tamaño\n"
               "     cartera actualizar   baja la última versión (git pull)\n"
+              "     cartera conectar URL CLAVE   usar la cartera del servidor de la Pi\n"
+              "     cartera desconectar  volver a la cartera de este PC\n"
               f"Datos en: {D.ruta_datos()} (cámbialo con la variable CARTERA_DATA)")
         return
     aqui = "--aqui" in sys.argv
     if not aqui and abrir_en_ventana_propia():
         return
     CarteraApp().run()
+
+
+def conectar(args: list[str]) -> None:
+    """cartera conectar http://IP:8797 CLAVE  ->  el PC usa la cartera del servidor de la Pi."""
+    import json
+    import urllib.error
+    if len(args) < 2:
+        print("Uso: cartera conectar http://IP-DE-LA-PI:8797 CLAVE")
+        return
+    url = args[0].rstrip("/")
+    if not url.startswith("http"):
+        url = "http://" + url
+    local = D.cargar() if not D.remoto() else None
+    ruta = D.ruta_config()
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    ruta.write_text(json.dumps({"servidor": url, "clave": args[1]}, indent=2), encoding="utf-8")
+    try:
+        servidor = D._peticion("GET", "/api/datos")
+    except urllib.error.HTTPError as e:
+        ruta.unlink()
+        print("!! clave incorrecta" if e.code == 401 else f"!! el servidor respondió {e.code}")
+        return
+    except Exception as e:  # noqa: BLE001
+        ruta.unlink()
+        print(f"!! no puedo conectar con {url}: {e}")
+        return
+    print(f">> conectado a {url} ({len(servidor.get('posiciones', []))} posiciones en el servidor)")
+    if local and local["posiciones"] and not servidor.get("posiciones"):
+        envio = {k: v for k, v in local.items() if not k.startswith("_")}
+        envio["_forzar"] = True
+        D._peticion("PUT", "/api/datos", envio)
+        print(f">> subidas tus {len(local['posiciones'])} posiciones de este PC al servidor")
+    elif local and local["posiciones"]:
+        print(">> el servidor ya tenía cartera: se usa la del servidor (la de este PC no se toca)")
+    print(">> listo. A partir de ahora el PC y el móvil comparten la misma cartera.")
 
 
 def abrir_en_ventana_propia() -> bool:
@@ -1292,10 +1364,14 @@ def abrir_en_ventana_propia() -> bool:
         return False
     cols, filas = 200, 50
     try:
-        v = D.cargar().get("ventana")  # "ventana": [200, 50] en cartera.json
+        import json
+        v = None
+        for ruta in (D.ruta_config(), D.ruta_datos()):  # "ventana": [200, 50]
+            if ruta.exists():
+                v = v or json.loads(ruta.read_text(encoding="utf-8")).get("ventana")
         if v:
             cols, filas = int(v[0]), int(v[1])
-    except (ValueError, TypeError, IndexError):
+    except (ValueError, TypeError, IndexError, OSError):
         pass
     actual = shutil.get_terminal_size((0, 0))
     if actual.columns >= cols - 10 and actual.lines >= filas - 5:

@@ -40,6 +40,29 @@ cartera
 
 Si escribes `cartera` en una ventana pequeña, se abre en una ventana nueva de **200 × 50**. Para cambiar el tamaño, añade en `%USERPROFILE%\.cartera\cartera.json` la línea `"ventana": [180, 45],`. Para abrirla en la misma ventana tal cual: `cartera --aqui`.
 
+## Móvil + PC con los mismos datos (servidor en la Raspberry)
+
+La cartera puede vivir en la Pi (homelab1): el PC y el móvil leen y guardan ahí.
+
+**En la Pi** (por SSH):
+```
+sudo apt install -y git
+cd ~ && git clone https://github.com/svaronam/carteraCMD
+bash ~/carteraCMD/pi/instalar_pi.sh
+```
+Te muestra la dirección y la **clave**. Actualizar el servidor:
+```
+cd ~/carteraCMD && git pull && sudo systemctl restart cartera
+```
+
+**En el PC** (sube tu cartera al servidor la primera vez):
+```
+cartera conectar http://IP-DE-LA-PI:8797 CLAVE
+```
+`cartera desconectar` vuelve a usar la cartera del PC. Sin conexión con la Pi, el programa abre la última copia en solo lectura.
+
+**En el móvil**: APK de GitHub Actions (artefacto *Cartera-apk*) o el navegador en `http://IP-DE-LA-PI:8797`. Fuera de casa, con Tailscale.
+
 ## Actualizar
 
 ```

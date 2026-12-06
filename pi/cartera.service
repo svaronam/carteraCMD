@@ -1,0 +1,15 @@
+[Unit]
+Description=CARTERA//SERVIDOR (cartera de acciones y fondos)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=sergio
+WorkingDirectory=/home/sergio/carteraCMD
+ExecStart=/usr/bin/python3 -m cartera.servidor
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

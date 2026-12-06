@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>CARTERA//TERMINAL</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--v:#00ff41;--vo:#2fb84f;--vd:#0a8a24;--r:#ff4d4d;--f:#000;--p:#031a08;--am:#c8ff4d}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--f);color:var(--v);font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-size:14px}
+button,input,select{font-family:inherit;font-size:15px}
+.up{color:var(--v)}.dn{color:var(--r)}.d{color:var(--vo)}.am{color:var(--am)}.off{color:#2a6b38}
+header{position:sticky;top:0;z-index:5;background:#002a0a;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:13px}
+main{padding:10px 10px 90px}
+.panel{border:1px solid var(--vd);border-radius:8px;padding:14px 12px 10px;margin:14px 0 12px;position:relative}
+.panel>.t{position:absolute;top:-9px;left:10px;background:var(--f);padding:0 6px;font-weight:700;font-size:12px}
+.fila{display:flex;justify-content:space-between;gap:8px;padding:2px 0}
+.grande{font-size:30px;font-weight:700;letter-spacing:-.5px}
+.chips{display:flex;gap:6px;overflow-x:auto;padding:6px 0 2px;scrollbar-width:none}
+.chip{border:1px solid var(--vd);background:none;color:var(--vo);border-radius:14px;padding:5px 11px;white-space:nowrap;min-height:32px}
+.chip.on{background:var(--v);color:#000;font-weight:700;border-color:var(--v)}
+canvas{width:100%;display:block}
+.pos{border:1px solid #063d14;border-radius:8px;padding:10px;margin:8px 0;display:grid;grid-template-columns:1fr auto;gap:2px 10px;cursor:pointer;background:none;color:inherit;text-align:left;width:100%}
+.pos b{font-size:15px}.pos .der{text-align:right}
+.mini{font-size:12px}
+nav{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,1fr);background:#001a06;border-top:1px solid var(--vd);padding-bottom:env(safe-area-inset-bottom);z-index:6}
+nav button{background:none;border:0;color:var(--vo);padding:12px 0;min-height:52px;font-weight:700;font-size:12px}
+nav button.on{color:#000;background:var(--v)}
+.fab{position:fixed;right:16px;bottom:70px;width:56px;height:56px;border-radius:50%;background:var(--v);color:#000;border:0;font-size:30px;font-weight:700;z-index:7;box-shadow:0 0 16px #00ff4166}
+.velo{position:fixed;inset:0;background:#000c;z-index:20;display:none;align-items:flex-end}
+.velo.on{display:flex}
+.hoja{background:#000;border:1px solid var(--v);border-bottom:0;border-radius:14px 14px 0 0;width:100%;max-height:88vh;overflow:auto;padding:16px 14px calc(18px + env(safe-area-inset-bottom))}
+.hoja h2{margin:0 0 10px;font-size:16px;background:var(--v);color:#000;padding:4px 8px;border-radius:4px}
+label{display:block;color:var(--vo);margin:10px 0 4px;font-size:13px}
+input,select{width:100%;background:#001a06;color:var(--v);border:1px solid var(--vd);border-radius:6px;padding:11px 10px}
+input:focus,select:focus{outline:none;border-color:var(--v)}
+.btns{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.btn{flex:1;min-height:46px;border-radius:8px;border:1px solid var(--v);background:none;color:var(--v);font-weight:700;padding:0 10px}
+.btn.lleno{background:var(--v);color:#000}.btn.rojo{border-color:var(--r);color:var(--r)}
+.err{color:var(--r);margin-top:8px;min-height:18px}
+.ley{display:flex;align-items:center;gap:8px;padding:3px 0}.sq{width:12px;height:12px;border-radius:2px;flex:none}
+.bar{flex:1;height:8px;background:#062b0f;border-radius:2px;overflow:hidden}.bar i{display:block;height:8px}
+#toast{position:fixed;left:12px;right:12px;bottom:140px;background:#002a0a;border:1px solid var(--v);border-radius:8px;padding:10px;display:none;z-index:30}
+#login{display:none;padding:40px 20px}
+.log{font-size:12px;white-space:pre-wrap;color:var(--vo)}
+</style>
+</head>
+<body>
+<header><span>▓▒░ CARTERA//TERMINAL</span><span id="estado" class="d">···</span></header>
+
+<div id="login">
+  <div class="panel"><span class="t">[ ACCESO ]</span>
+    <p class="d">Escribe la clave del servidor (está en <b>~/.cartera/servidor.json</b> de la Pi).</p>
+    <label for="clave">Clave</label><input id="clave" type="password" autocomplete="off">
+    <div class="btns"><button class="btn lleno" onclick="guardarClave()">Entrar</button></div>
+    <div class="err" id="errLogin"></div>
+  </div>
+</div>
+
+<main id="app">
+  <section id="v-cartera">
+    <div class="panel"><span class="t">[ RESUMEN ]</span>
+      <div class="d mini">VALOR TOTAL</div>
+      <div class="grande" id="total">—</div>
+      <div id="dia" class="fila"></div>
+      <div class="fila"><span class="d">Invertido</span><span id="invertido"></span></div>
+      <div class="fila"><span class="d">Ganancia</span><span id="ganancia"></span></div>
+      <div class="fila" id="filaEfectivo"><span class="d">Efectivo</span><span id="efectivo"></span></div>
+      <div class="fila"><span class="d">Realizado</span><span id="realizado"></span></div>
+    </div>
+    <div class="panel"><span class="t" id="tGrafCartera">[ CARTERA ]</span>
+      <canvas id="grafCartera" height="190"></canvas>
+      <div class="chips" id="rangosCartera"></div>
+    </div>
+  </section>
+
+  <section id="v-posiciones" hidden>
+    <div class="fila mini d"><span id="nPos"></span><span>toca una posición</span></div>
+    <div id="lista"></div>
+  </section>
+
+  <section id="v-tarta" hidden>
+    <div class="chips" id="filtros"></div>
+    <div class="panel"><span class="t" id="tTarta">[ DISTRIBUCIÓN ]</span>
+      <canvas id="tarta" height="260"></canvas>
+      <div id="tipos" style="margin-top:10px"></div>
+      <div id="leyenda" style="margin-top:10px"></div>
+    </div>
+  </section>
+
+  <section id="v-mercado" hidden>
+    <div class="panel"><span class="t">[ MERCADO ]</span><div id="mercado"></div></div>
+    <div class="panel"><span class="t">[ OPERACIONES ]</span><div id="ops" class="log"></div></div>
+    <div class="panel"><span class="t">[ SISTEMA ]</span><div id="sistema" class="log"></div>
+      <div class="btns"><button class="btn" onclick="salir()">Cambiar clave</button></div></div>
+  </section>
+</main>
+
+<button class="fab" id="fab" aria-label="Añadir" onclick="menuAnadir()">+</button>
+<nav id="nav">
+  <button data-v="cartera" class="on">CARTERA</button>
+  <button data-v="posiciones">POSICIONES</button>
+  <button data-v="tarta">TARTA</button>
+  <button data-v="mercado">MERCADO</button>
+</nav>
+<div class="velo" id="velo" onclick="if(event.target===this)cerrar()"><div class="hoja" id="hoja"></div></div>
+<div id="toast"></div>
+
+<script>
+const PALETA=["#00ff41","#00b8ff","#c8ff4d","#ffb000","#7dffc8","#ff5fd2","#3d8bff","#b4ff9a","#ff7b54","#a78bfa"],OTROS="#3a5a40";
+const RANGOS=["1D","5D","1M","3M","6M","YTD","1A","5A","MAX","COMPRA"];
+let E=null, vista="cartera", rangoC=localStorage.getItem("rangoC")||"3M", rangoA=localStorage.getItem("rangoA")||"3M", filtro="TODO", abierto=null;
+const $=id=>document.getElementById(id);
+const nf=(x,d=2)=>x==null||isNaN(x)?"—":x.toLocaleString("es-ES",{minimumFractionDigits:d,maximumFractionDigits:d,useGrouping:"always"});
+const eur=(x,d=2,s=false)=>x==null?"—":(s&&x>=0?"+":"")+nf(x,d);
+const pct=x=>x==null?"—":(x>=0?"+":"")+nf(x)+"%";
+const cls=x=>x==null?"d":(x>=0?"up":"dn");
+const fl=x=>x==null?"·":(x>=0?"▲":"▼");
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const clave=()=>{try{return localStorage.getItem("cartok")||""}catch(e){return""}};
+
+async function api(ruta,opt={}){
+  opt.headers=Object.assign({"X-Clave":clave(),"Content-Type":"application/json"},opt.headers||{});
+  const r=await fetch(ruta,opt);
+  if(r.status===401){mostrarLogin("Clave incorrecta");throw new Error("clave")}
+  const j=await r.json();
+  if(!r.ok)throw new Error(j.error||("error "+r.status));
+  return j;
+}
+function toast(t,ok=true){const d=$("toast");d.textContent=t;d.style.borderColor=ok?"var(--v)":"var(--r)";d.style.display="block";clearTimeout(d._t);d._t=setTimeout(()=>d.style.display="none",3500)}
+
+function mostrarLogin(msg){$("login").style.display="block";$("app").style.display="none";$("nav").style.display="none";$("fab").style.display="none";$("errLogin").textContent=msg||""}
+function guardarClave(){try{localStorage.setItem("cartok",$("clave").value.trim())}catch(e){}$("login").style.display="none";$("app").style.display="";$("nav").style.display="";$("fab").style.display="";cargar()}
+function salir(){try{localStorage.removeItem("cartok")}catch(e){}mostrarLogin("")}
+
+async function cargar(){
+  if(!clave()){mostrarLogin("");return}
+  try{
+    E=await api("/api/estado");
+    pintar();
+    $("estado").innerHTML=`<span class="up">●</span> ${E.actualizado?new Date(E.actualizado*1000).toLocaleTimeString("es-ES"):"sin datos"}`;
+  }catch(e){if(e.message!=="clave"){$("estado").innerHTML=`<span class="dn">● sin conexión</span>`}}
+}
+window.refrescarActual=cargar; window.actualizar=cargar;
+
+function pintar(){
+  const t=E.tot;
+  $("total").textContent=eur(t.valor)+" €";
+  $("dia").innerHTML=`<span class="d">${esc(E.etiqueta_dia)}</span><span class="${cls(t.hoy)}">${fl(t.hoy)} ${eur(t.hoy,2,true)} € (${pct(t.hoyp)})</span>`;
+  $("invertido").textContent=eur(t.coste)+" €";
+  $("ganancia").innerHTML=`<span class="${cls(t.pl)}">${eur(t.pl,2,true)} € (${pct(t.plp)})</span>`;
+  $("filaEfectivo").style.display=t.efectivo?"":"none"; $("efectivo").textContent=eur(t.efectivo)+" €";
+  $("realizado").innerHTML=`<span class="${cls(t.realizado)}">${eur(t.realizado,2,true)} €</span>`;
+  for(const fn of [pintarLista,pintarTarta,pintarMercado]){try{fn()}catch(e){console.error(e)}}
+  if(vista==="cartera")cargarGrafico("__cartera__",rangoC,"grafCartera");
+  if(abierto)pintarDetalle(abierto,true);
+}
+
+function chips(cont,valores,actual,fn){
+  $(cont).innerHTML=valores.map(v=>`<button class="chip ${v===actual?"on":""}" data-v="${v}">${v}</button>`).join("");
+  $(cont).querySelectorAll("button").forEach(b=>b.onclick=()=>fn(b.dataset.v));
+}
+
+async function cargarGrafico(sim,rango,canvasId){
+  if(sim==="__cartera__"){chips("rangosCartera",RANGOS,rangoC,r=>{rangoC=r;localStorage.setItem("rangoC",r);cargarGrafico(sim,r,canvasId)});$("tGrafCartera").textContent=`[ CARTERA · ${rango} ]`}
+  try{const g=await api(`/api/grafico?sim=${encodeURIComponent(sim)}&rango=${rango}`);dibujar($(canvasId),g.valores,g.moneda)}catch(e){}
+}
+
+function dibujar(cv,vals,moneda){
+  const dpr=window.devicePixelRatio||1,w=cv.clientWidth||300;
+  if(!cv.dataset.h)cv.dataset.h=cv.getAttribute("height");
+  const h=+cv.dataset.h;cv.width=w*dpr;cv.height=h*dpr;cv.style.height=h+"px";
+  const c=cv.getContext("2d");c.setTransform(dpr,0,0,dpr,0,0);c.font="11px monospace";
+  if(!vals||vals.length<2){c.fillStyle="#2a6b38";c.fillText("░░ SIN SEÑAL ░░",10,30);return}
+  const lo=Math.min(...vals),hi=Math.max(...vals),r=(hi-lo)||1,izq=52,pie=20,alto=h-pie-6;
+  const col=vals[vals.length-1]>=vals[0]?"#00ff41":"#ff4d4d";
+  const X=i=>izq+i*(w-izq-4)/(vals.length-1),Y=v=>6+alto-(v-lo)/r*alto;
+  c.strokeStyle="#0a3d14";c.setLineDash([2,4]);[lo,(lo+hi)/2,hi].forEach(v=>{c.beginPath();c.moveTo(izq,Y(v));c.lineTo(w,Y(v));c.stroke()});c.setLineDash([]);
+  c.fillStyle="#2fb84f";[lo,(lo+hi)/2,hi].forEach(v=>c.fillText(corto(v),2,Y(v)+4));
+  c.beginPath();vals.forEach((v,i)=>i?c.lineTo(X(i),Y(v)):c.moveTo(X(i),Y(v)));
+  c.lineTo(X(vals.length-1),6+alto);c.lineTo(izq,6+alto);c.closePath();c.fillStyle=col+"2e";c.fill();
+  c.beginPath();vals.forEach((v,i)=>i?c.lineTo(X(i),Y(v)):c.moveTo(X(i),Y(v)));c.strokeStyle=col;c.lineWidth=2;c.stroke();
+  const d=(vals[vals.length-1]/vals[0]-1)*100;c.fillStyle=col;c.font="bold 12px monospace";c.fillText(`Δ ${pct(d)} ${fl(d)}  ${moneda||""}`,izq,h-4);
+}
+function corto(x){const a=Math.abs(x);return a>=1e6?nf(x/1e6,1)+"M":a>=1e4?nf(x/1e3,1)+"k":a>=100?nf(x,0):nf(x)}
+
+function icoMercado(m){if(!m||!m.estado)return"";const i={abierto:["●","up"],pre:["◐","am"],post:["◐","am"],cerrado:["○","off"]}[m.estado];return `<span class="${i[1]}">${i[0]} ${esc(m.bolsa)}</span> <span class="d">${esc(m.texto)}</span>`}
+
+function pintarLista(){
+  $("nPos").textContent=`${E.filas.length} posiciones`;
+  $("lista").innerHTML=E.filas.map((f,i)=>`
+   <button class="pos" onclick="pintarDetalle('${esc(f.simbolo)}')">
+    <div><b>${esc(f.simbolo)}</b><div class="mini d">${esc((f.nombre||"").slice(0,26))}</div>
+      <div class="mini">${f.efectivo?'<span class="d">$ efectivo</span>':icoMercado(f.mercado)}</div></div>
+    <div class="der"><b>${eur(f.valor)} €</b>
+      <div class="mini ${cls(f.pl)}">${f.efectivo?"":eur(f.pl,2,true)+" € · "+pct(f.plp)}</div>
+      <div class="mini ${cls(f.hoyp)}">${f.efectivo?esc(nf(f.peso,1))+"%":fl(f.hoyp)+" "+pct(f.hoyp)+" día"}</div></div>
+   </button>`).join("");
+}
+
+function pintarDetalle(sim,soloRefresco){
+  const f=E.filas.find(x=>x.simbolo===sim); if(!f){cerrar();return}
+  abierto=sim;
+  if(soloRefresco&&!$("velo").classList.contains("on"))return;
+  const ef=f.efectivo;
+  $("hoja").innerHTML=`<h2>${esc(f.simbolo)}</h2><div class="d">${esc(f.nombre)}</div>
+   ${ef?"":`<canvas id="grafActivo" height="170" style="margin-top:10px"></canvas><div class="chips" id="rangosActivo"></div>`}
+   <div style="margin-top:8px">
+    ${ef?`<div class="fila"><span class="d">Saldo</span><span>${eur(f.cantidad)} ${esc(f.moneda)}</span></div>`:`
+    <div class="fila"><span class="d">Mercado</span><span>${icoMercado(f.mercado)||"—"}</span></div>
+    <div class="fila"><span class="d">Cantidad</span><span>${nf(f.cantidad,4)}</span></div>
+    <div class="fila"><span class="d">Precio medio</span><span>${nf(f.precio_medio,3)} ${esc(f.moneda)}</span></div>
+    <div class="fila"><span class="d">Precio${f.manual?" (manual)":""}</span><span>${nf(f.precio,3)} ${esc(f.moneda)}</span></div>
+    <div class="fila"><span class="d">Día</span><span class="${cls(f.hoyp)}">${fl(f.hoyp)} ${pct(f.hoyp)} (${eur(f.hoy,2,true)} €)</span></div>
+    <div class="fila"><span class="d">Ganancia</span><span class="${cls(f.pl)}">${eur(f.pl,2,true)} € (${pct(f.plp)})</span></div>
+    <div class="fila"><span class="d">Compras</span><span>${f.compras}${f.primera?" · desde "+f.primera.split("-").reverse().join("/"):""}</span></div>`}
+    <div class="fila"><span class="d">Valor</span><b>${eur(f.valor)} €</b></div>
+    <div class="fila"><span class="d">Peso</span><span>${nf(f.peso,1)}%</span></div>
+   </div>
+   <div class="btns">${ef?`<button class="btn lleno" onclick="formEfectivo('${esc(sim)}')">Cambiar saldo</button>`:`
+     <button class="btn lleno" onclick="formCompra('${esc(sim)}')">Comprar</button>
+     <button class="btn" onclick="formVender('${esc(sim)}')">Vender</button>`}</div>
+   <div class="btns">${ef?"":`<button class="btn" onclick="formEditar('${esc(sim)}')">Editar</button>
+     <button class="btn" onclick="formManual('${esc(sim)}')">Precio manual</button>`}</div>
+   <div class="btns"><button class="btn" onclick="accion({accion:'mover',simbolo:'${esc(sim)}',paso:-1},true)">↑ Subir</button>
+     <button class="btn" onclick="accion({accion:'mover',simbolo:'${esc(sim)}',paso:1},true)">↓ Bajar</button>
+     <button class="btn rojo" onclick="borrar('${esc(sim)}')">Borrar</button></div>`;
+  $("velo").classList.add("on");
+  if(!ef){const pinta=r=>{rangoA=r;localStorage.setItem("rangoA",r);chips("rangosActivo",RANGOS,r,pinta);cargarGrafico(sim,r,"grafActivo")};pinta(rangoA)}
+}
+function cerrar(){$("velo").classList.remove("on");abierto=null}
+
+function formulario(titulo,campos,enviar){
+  abierto=null;
+  $("hoja").innerHTML=`<h2>${esc(titulo)}</h2>`+campos.map(c=>`<label for="f_${c.id}">${esc(c.etq)}</label>
+    <input id="f_${c.id}" value="${esc(c.valor??"")}" placeholder="${esc(c.ayuda||"")}" ${c.num?'inputmode="decimal"':""} autocomplete="off">`).join("")+
+    `<div class="err" id="fErr"></div><div class="btns"><button class="btn" onclick="cerrar()">Cancelar</button><button class="btn lleno" id="fOk">Aceptar</button></div>`;
+  $("velo").classList.add("on");
+  $("fOk").onclick=async()=>{const r={};campos.forEach(c=>r[c.id]=$("f_"+c.id).value.trim());
+    for(const c of campos){if(c.oblig!==false&&!r[c.id]){$("fErr").textContent="Falta: "+c.etq;return}}
+    $("fOk").disabled=true;$("fOk").textContent="···";
+    try{await enviar(r)}catch(e){$("fErr").textContent=e.message;$("fOk").disabled=false;$("fOk").textContent="Aceptar"}};
+}
+async function accion(datos,mantener){
+  const j=await api("/api/accion",{method:"POST",body:JSON.stringify(datos)});
+  toast("✓ "+j.mensaje); if(!mantener)cerrar(); await cargar();
+  if(mantener&&datos.simbolo)pintarDetalle(datos.simbolo);
+}
+function menuAnadir(){
+  abierto=null;
+  $("hoja").innerHTML=`<h2>AÑADIR</h2><div class="btns" style="flex-direction:column">
+   <button class="btn lleno" onclick="formCompra()">Compra (acción, ETF, fondo, cripto)</button>
+   <button class="btn" onclick="formEfectivo()">Efectivo</button>
+   <button class="btn" onclick="formBuscar()">Buscar ticker</button>
+   <button class="btn" onclick="cerrar()">Cancelar</button></div>`;
+  $("velo").classList.add("on");
+}
+function formCompra(sim){formulario(sim?"COMPRAR "+sim:"AÑADIR COMPRA",[
+  {id:"simbolo",etq:"Ticker, ISIN o nombre",valor:sim||"",ayuda:"AAPL · SAN.MC · IE00BYX5NX33"},
+  {id:"cantidad",etq:"Cantidad",num:1},{id:"precio",etq:"Precio de compra (moneda del activo)",num:1},
+  {id:"fecha",etq:"Fecha (opcional, vacío = hoy)",ayuda:"dd/mm/aaaa",oblig:false},
+  {id:"tipo",etq:"Tipo (vacío = automático)",ayuda:"accion / fondo / etf / cripto",oblig:false}],
+  r=>accion(Object.assign({accion:"compra"},r)))}
+function formVender(sim){const f=E.filas.find(x=>x.simbolo===sim);formulario("VENDER "+sim,[
+  {id:"cantidad",etq:`Cantidad (tienes ${nf(f.cantidad,4)})`,valor:String(f.cantidad).replace(".",","),num:1},
+  {id:"precio",etq:"Precio de venta",valor:f.precio?String(f.precio).replace(".",","):"",num:1}],
+  r=>accion({accion:"vender",simbolo:sim,cantidad:r.cantidad,precio:r.precio}))}
+function formEditar(sim){const f=E.filas.find(x=>x.simbolo===sim);formulario("EDITAR "+sim,[
+  {id:"simbolo",etq:"Ticker",valor:f.simbolo},{id:"nombre",etq:"Nombre",valor:f.nombre,oblig:false},
+  {id:"tipo",etq:"Tipo",valor:f.tipo,oblig:false},
+  {id:"cantidad",etq:"Cantidad",valor:String(f.cantidad).replace(".",","),num:1},
+  {id:"precio",etq:"Precio medio",valor:String(f.precio_medio).replace(".",","),num:1},
+  {id:"fecha",etq:"Fecha de compra (vacío = sin fecha)",valor:f.primera?f.primera.split("-").reverse().join("/"):"",oblig:false}],
+  r=>accion(Object.assign({accion:"editar",simbolo_actual:sim},r)))}
+function formManual(sim){const f=E.filas.find(x=>x.simbolo===sim);formulario("PRECIO MANUAL "+sim,[
+  {id:"precio",etq:"Precio actual (vacío = automático)",valor:f.manual?String(f.precio).replace(".",","):"",num:1,oblig:false}],
+  r=>accion({accion:"precio_manual",simbolo:sim,precio:r.precio}))}
+function formEfectivo(sim){const f=sim?E.filas.find(x=>x.simbolo===sim):null;formulario(f?"EFECTIVO "+sim:"AÑADIR EFECTIVO",[
+  {id:"broker",etq:"Dónde está (IBKR, MyInvestor…)",valor:f?f.nombre:"",oblig:false},
+  {id:"importe",etq:"Saldo (0 = quitar)",valor:f?String(f.cantidad).replace(".",","):"",num:1},
+  {id:"moneda",etq:"Moneda",valor:f?f.moneda:"EUR"}],
+  r=>accion({accion:"efectivo",broker:r.broker,importe:r.importe,moneda:r.moneda,actual:sim||null}))}
+function formBuscar(){formulario("BUSCAR",[{id:"q",etq:"Nombre, ticker o ISIN"}],async r=>{
+  const res=await api("/api/buscar?q="+encodeURIComponent(r.q));
+  $("hoja").innerHTML=`<h2>RESULTADOS</h2>`+(res.length?res.map(a=>`<button class="pos" onclick="formCompra('${esc(a.simbolo)}')">
+   <div><b>${esc(a.simbolo)}</b><div class="mini d">${esc(a.nombre)}</div></div><div class="der mini d">${esc(a.tipo)}<br>${esc(a.mercado)}</div></button>`).join(""):'<p class="d">Sin resultados</p>')+
+   `<div class="btns"><button class="btn" onclick="cerrar()">Cerrar</button></div>`})}
+async function borrar(sim){if(confirm(`¿Borrar ${sim} de la cartera? (no cuenta como venta)`)){await accion({accion:"borrar",simbolo:sim})}}
+
+function pintarTarta(){
+  chips("filtros",["TODO","ACCIONES","FONDOS"],filtro,v=>{filtro=v;pintarTarta()});
+  let sel=E.filas.filter(f=>f.valor);
+  const fondo=f=>f.tipo==="fondo"||f.tipo==="etf";
+  if(filtro==="ACCIONES")sel=sel.filter(f=>!fondo(f)&&!f.efectivo);
+  if(filtro==="FONDOS")sel=sel.filter(fondo);
+  const total=sel.reduce((a,f)=>a+f.valor,0);
+  $("tTarta").textContent=`[ DISTRIBUCIÓN · ${filtro} ]`;
+  sel=sel.map(f=>({f,w:total?f.valor/total*100:0})).sort((a,b)=>b.w-a.w);
+  sel.forEach((x,i)=>x.col=i<PALETA.length-1||sel.length<=PALETA.length?PALETA[i]:OTROS);
+  const cv=$("tarta"),dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=260;
+  if(!w)return; // pestaña oculta: se dibuja al abrirla
+  cv.width=w*dpr;cv.height=h*dpr;cv.style.height=h+"px";
+  const c=cv.getContext("2d");c.scale(dpr,dpr);
+  const R=Math.min(w,h)/2-6,cx=w/2,cy=h/2;let a=-Math.PI/2;
+  sel.forEach(x=>{const b=a+x.w/100*2*Math.PI;c.beginPath();c.arc(cx,cy,R,a,b);c.arc(cx,cy,R*.55,b,a,true);c.closePath();c.fillStyle=x.col;c.fill();c.strokeStyle="#000";c.lineWidth=1.5;c.stroke();a=b});
+  c.fillStyle="#00ff41";c.font="bold 16px monospace";c.textAlign="center";c.fillText(total?eur(total,0)+" €":"—",cx,cy+2);
+  c.fillStyle="#2fb84f";c.font="11px monospace";c.fillText(`${sel.length} posiciones`,cx,cy+18);
+  const tipos={};sel.forEach(x=>tipos[x.f.tipo]=(tipos[x.f.tipo]||0)+x.w);
+  $("tipos").innerHTML=Object.entries(tipos).sort((a,b)=>b[1]-a[1]).map(([t,w])=>`<div class="ley"><span style="width:76px" class="d">${esc(t)}</span><span class="bar"><i style="width:${w}%;background:#00ff41"></i></span><span style="width:56px;text-align:right">${nf(w,1)}%</span></div>`).join("");
+  $("leyenda").innerHTML=sel.map(x=>`<div class="ley"><span class="sq" style="background:${x.col}"></span><span style="flex:1">${esc(x.f.simbolo)}</span><span class="d">${eur(x.f.valor,0)} €</span><span style="width:56px;text-align:right">${nf(x.w,1)}%</span></div>`).join("");
+}
+
+function pintarMercado(){
+  $("mercado").innerHTML=E.mercado.map(m=>`<div class="fila"><span class="d">${esc(m.nombre)}</span><span>${nf(m.precio,m.nombre==="EUR/USD"?4:2)} <span class="${cls(m.var)}">${fl(m.var)} ${pct(m.var)}</span></span></div>`).join("")||'<span class="d">esperando señal…</span>';
+  $("ops").textContent=E.operaciones.slice().reverse().map(o=>`${o.fecha}  ${o.tipo==="compra"?"+":"-"}${o.tipo.slice(0,3).toUpperCase()} ${o.simbolo} ${nf(o.cantidad,4)} @ ${nf(o.precio,3)}`).join("\n")||"sin operaciones";
+  $("sistema").textContent=`servidor ${E.servidor} · versión de datos ${E.version}\nprecios: ${E.actualizado?new Date(E.actualizado*1000).toLocaleString("es-ES"):"—"}\n\n`+E.log.slice().reverse().join("\n");
+}
+
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
+  vista=b.dataset.v;document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x===b));
+  ["cartera","posiciones","tarta","mercado"].forEach(v=>$("v-"+v).hidden=v!==vista);
+  if(E){if(vista==="cartera")cargarGrafico("__cartera__",rangoC,"grafCartera");if(vista==="tarta")pintarTarta()}
+  window.scrollTo(0,0);
+});
+window.addEventListener("resize",()=>{if(E&&vista==="tarta")pintarTarta()});
+setInterval(()=>{if(!$("velo").classList.contains("on")||abierto)cargar()},60000);
+cargar();
+</script>
+</body>
+</html>
