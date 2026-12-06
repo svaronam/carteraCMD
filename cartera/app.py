@@ -361,9 +361,15 @@ class CarteraApp(App):
         g = Table.grid(expand=True)
         g.add_column(justify="left")
         g.add_column(justify="right")
-        estado = "[b]SYNC…[/]" if self.cargando else ("ONLINE" if self.ultima else "STANDBY")
+        estado = "SYNC…" if self.cargando else ("ONLINE" if self.ultima else "STANDBY")
+        izq = Text()
+        izq.append(" ▓▒░ CARTERA//TERMINAL ░▒▓", style="bold")
+        izq.append(f"  :: LINK YAHOO [{estado}] ::")
+        if self.size.width < 150 or self.size.height < 40:
+            izq.append(f"  VENTANA PEQUEÑA {self.size.width}x{self.size.height} · AMPLÍALA",
+                       style=f"bold {ROJO}")
         g.add_row(
-            Text.from_markup(f"[b] ▓▒░ CARTERA//TERMINAL ░▒▓[/]  :: LINK YAHOO [{estado}] ::"),
+            izq,
             Text(ahora.strftime("%a %d/%m/%Y  %H:%M:%S ")),
         )
         self.w["cabecera"].update(g)

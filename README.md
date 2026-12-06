@@ -50,7 +50,7 @@ Se ve mejor en **Windows Terminal** (viene con Windows 11) que en el cmd clásic
 ## Abrirlo con un atajo de teclado
 
 Doble clic en **`crear_atajo.bat`**: crea un acceso directo en el Escritorio y, desde entonces, **Ctrl + Alt + C** abre la cartera desde cualquier sitio (en Windows Terminal si lo tienes; si no, en el cmd), en una ventana normal.
-Para cambiar la combinación: clic derecho en el acceso directo → Propiedades → *Tecla de método abreviado*. No borres el acceso directo del Escritorio, porque Windows solo reconoce el atajo si existe.
+Por defecto la ventana se abre con **200 × 50 caracteres**. Para otro tamaño: `crear_atajo.bat 180 45` (columnas filas). Para cambiar la combinación: clic derecho en el acceso directo → Propiedades → *Tecla de método abreviado*. No borres el acceso directo del Escritorio, porque Windows solo reconoce el atajo si existe.
 
 ## Teclas
 

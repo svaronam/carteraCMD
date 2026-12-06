@@ -1,4 +1,10 @@
 # Crea un acceso directo en el Escritorio que abre CARTERA//TERMINAL con Ctrl+Alt+C
+# Uso: crear_atajo.bat              -> ventana de 200 x 50 caracteres
+#      crear_atajo.bat 180 45       -> ventana de 180 columnas x 45 filas
+param(
+    [int]$Columnas = 200,
+    [int]$Filas = 50
+)
 $tecla = "CTRL+ALT+C"
 $escritorio = [Environment]::GetFolderPath("Desktop")
 $ruta = Join-Path $escritorio "CARTERA TERMINAL.lnk"
@@ -8,16 +14,15 @@ $atajo = $shell.CreateShortcut($ruta)
 
 $wt = Get-Command wt.exe -ErrorAction SilentlyContinue
 if ($wt) {
-    # Windows Terminal, ventana nueva de tamaño fijo (150x42), nunca maximizada
+    # Windows Terminal: ventana nueva con el tamaño indicado (en caracteres)
     $atajo.TargetPath = $wt.Source
-    $atajo.Arguments = '-w new --size 150,42 --title "CARTERA//TERMINAL" cmd /c cartera'
+    $atajo.Arguments = "-w new --size $Columnas,$Filas --title `"CARTERA//TERMINAL`" cmd /c cartera"
 } else {
-    # cmd clásico
+    # cmd clásico: el tamaño se fija con "mode"
     $atajo.TargetPath = "$env:WINDIR\System32\cmd.exe"
-    $atajo.Arguments = "/c title CARTERA//TERMINAL && color 0A && cartera"
-    $atajo.WindowStyle = 1   # ventana normal
+    $atajo.Arguments = "/c mode con: cols=$Columnas lines=$Filas && title CARTERA//TERMINAL && color 0A && cartera"
 }
-$atajo.WindowStyle = 1   # ventana normal, también para Windows Terminal
+$atajo.WindowStyle = 1   # ventana normal, nunca maximizada
 $atajo.WorkingDirectory = $env:USERPROFILE
 $atajo.Hotkey = $tecla
 $atajo.Description = "CARTERA//TERMINAL"
@@ -25,6 +30,6 @@ $atajo.IconLocation = "$env:WINDIR\System32\cmd.exe,0"
 $atajo.Save()
 
 Write-Host ""
-Write-Host "  Acceso directo creado en el Escritorio." -ForegroundColor Green
+Write-Host "  Acceso directo creado en el Escritorio ($Columnas x $Filas)." -ForegroundColor Green
 Write-Host "  Pulsa $tecla en cualquier momento para abrir la cartera." -ForegroundColor Green
 Write-Host ""
