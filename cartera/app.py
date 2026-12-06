@@ -1171,16 +1171,18 @@ def abrir_en_ventana_propia() -> bool:
     actual = shutil.get_terminal_size((0, 0))
     if actual.columns >= cols - 10 and actual.lines >= filas - 5:
         return False  # ya es suficientemente grande
-    wt = shutil.which("wt")
-    if os.environ.get("WT_SESSION") and wt:
-        # Windows Terminal no deja redimensionar la ventana: se abre otra con el tamaño bueno
-        subprocess.Popen([wt, "-w", "new", "--size", f"{cols},{filas}",
-                          "--title", "CARTERA//TERMINAL", "cmd", "/c", "cartera", "--aqui"])
-        print(f">> abriendo CARTERA//TERMINAL en una ventana nueva ({cols}x{filas})...")
-        return True
-    # cmd clásico: se puede cambiar el tamaño de la propia ventana
-    os.system(f"mode con: cols={cols} lines={filas}")
-    return False
+    wt = shutil.which("wt") or shutil.which("wt.exe")
+    if not wt:
+        posible = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WindowsApps", "wt.exe")
+        wt = posible if os.path.exists(posible) else None
+    if not wt:
+        return False  # sin Windows Terminal: se abre aquí mismo, sin tocar el tamaño
+    # Windows Terminal no deja redimensionar la ventana: se abre otra con el tamaño bueno.
+    # (No se usa "mode con": dentro de Windows Terminal descuadra la pantalla.)
+    subprocess.Popen([wt, "-w", "new", "--size", f"{cols},{filas}",
+                      "--title", "CARTERA//TERMINAL", "cmd", "/c", "cartera", "--aqui"])
+    print(f">> abriendo CARTERA//TERMINAL en una ventana nueva ({cols}x{filas})...")
+    return True
 
 
 if __name__ == "__main__":

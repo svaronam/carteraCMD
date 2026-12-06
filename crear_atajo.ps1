@@ -18,9 +18,9 @@ if ($wt) {
     $atajo.TargetPath = $wt.Source
     $atajo.Arguments = "-w new --size $Columnas,$Filas --title `"CARTERA//TERMINAL`" cmd /c cartera --aqui"
 } else {
-    # cmd clásico: el tamaño se fija con "mode"
+    # cmd clásico (sin Windows Terminal)
     $atajo.TargetPath = "$env:WINDIR\System32\cmd.exe"
-    $atajo.Arguments = "/c mode con: cols=$Columnas lines=$Filas && title CARTERA//TERMINAL && color 0A && cartera --aqui"
+    $atajo.Arguments = "/c title CARTERA//TERMINAL && color 0A && cartera --aqui"
 }
 $atajo.WindowStyle = 1   # ventana normal, nunca maximizada
 $atajo.WorkingDirectory = $env:USERPROFILE
