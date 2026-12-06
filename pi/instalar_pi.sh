@@ -7,6 +7,7 @@ sudo cp pi/cartera.service /etc/systemd/system/cartera.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now cartera
 sleep 3
+bash pi/enlazar_pimonitor.sh || true
 echo
 echo "== CARTERA//SERVIDOR instalado =="
 systemctl --no-pager --lines=0 status cartera | head -3

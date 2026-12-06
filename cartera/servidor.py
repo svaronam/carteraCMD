@@ -40,6 +40,30 @@ RANGOS = {
 }
 
 
+# ─────────────────────── Pi Monitor (pi-agent) ───────────────────────
+
+def _puerto_pihub() -> int:
+    try:
+        return int(json.loads(Path("/etc/pi-agent/config.json").read_text()).get("port", 8790))
+    except (OSError, ValueError):
+        return 8790
+
+
+def pihub(ruta: str, cuerpo: dict) -> None:
+    """Latidos y eventos para el hub de Pi Monitor (desde la propia Pi no hace falta token).
+    Si pi-agent no está, no pasa nada."""
+    def enviar():
+        import urllib.request
+        try:
+            req = urllib.request.Request(f"http://127.0.0.1:{_puerto_pihub()}{ruta}",
+                                         data=json.dumps(cuerpo).encode(), method="POST",
+                                         headers={"Content-Type": "application/json"})
+            urllib.request.urlopen(req, timeout=3).close()
+        except Exception:  # noqa: BLE001
+            pass
+    threading.Thread(target=enviar, daemon=True).start()
+
+
 # ───────────────────────────── estado ─────────────────────────────
 
 class Estado:
@@ -107,6 +131,7 @@ class Estado:
                 self.refrescar()
             except Exception as e:  # noqa: BLE001
                 self.apuntar(f"error al actualizar precios: {e}")
+            pihub("/api/latido", {"bot": "cartera"})
             time.sleep(AUTO_SEG)
 
     # ── series para gráficas ──
@@ -330,6 +355,7 @@ class Manejador(BaseHTTPRequestHandler):
             try:
                 msg = ESTADO.accion(self._cuerpo())
                 ESTADO.apuntar(msg)
+                pihub("/api/evento", {"bot": "cartera", "titulo": msg, "msg": "desde el móvil", "prio": 2})
                 return self._json(200, {"ok": True, "mensaje": msg})
             except (ValueError, KeyError) as e:
                 return self._json(400, {"error": str(e)})
