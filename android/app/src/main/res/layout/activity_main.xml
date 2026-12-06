@@ -92,14 +92,14 @@
                 android:layout_marginTop="16dp"
                 android:textColor="#2FB84F"
                 android:fontFamily="monospace"
-                android:text="Dirección (en casa: http://192.168.1.26:8797 · con Tailscale: http://100.x.x.x:8797)" />
+                android:text="Dirección (en casa: http://192.168.1.26:8805 · con Tailscale: http://100.x.x.x:8805)" />
             <EditText
                 android:id="@+id/editUrl"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:inputType="textUri"
                 android:textColor="#00FF41"
-                android:hint="http://IP:8797" />
+                android:hint="http://IP:8805" />
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

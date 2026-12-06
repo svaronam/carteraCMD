@@ -5,7 +5,7 @@ Guarda la cartera, mantiene los precios al día y sirve:
   - una API que usa el programa del PC para leer y guardar los mismos datos.
 
 Arranque:  python3 -m cartera.servidor      (solo librería estándar: no hace falta pip install)
-Config:    ~/.cartera/servidor.json  ->  {"clave": "...", "puerto": 8797}
+Config:    ~/.cartera/servidor.json  ->  {"clave": "...", "puerto": 8805}
 """
 from __future__ import annotations
 
@@ -250,7 +250,7 @@ def config() -> dict:
     except (OSError, ValueError):
         cfg = {}
     if not cfg.get("clave"):
-        cfg.setdefault("puerto", 8797)
+        cfg.setdefault("puerto", 8805)
         cfg["clave"] = secrets.token_urlsafe(9)
         ruta.parent.mkdir(parents=True, exist_ok=True)
         ruta.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
@@ -258,7 +258,7 @@ def config() -> dict:
             ruta.chmod(0o600)
         except OSError:
             pass
-    cfg.setdefault("puerto", 8797)
+    cfg.setdefault("puerto", 8805)
     return cfg
 
 

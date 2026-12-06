@@ -57,11 +57,11 @@ cd ~/carteraCMD && git pull && sudo systemctl restart cartera
 
 **En el PC** (sube tu cartera al servidor la primera vez):
 ```
-cartera conectar http://IP-DE-LA-PI:8797 CLAVE
+cartera conectar http://IP-DE-LA-PI:8805 CLAVE
 ```
 `cartera desconectar` vuelve a usar la cartera del PC. Sin conexión con la Pi, el programa abre la última copia en solo lectura.
 
-**En el móvil**: APK de GitHub Actions (artefacto *Cartera-apk*) o el navegador en `http://IP-DE-LA-PI:8797`. Fuera de casa, con Tailscale.
+**En el móvil**: APK de GitHub Actions (artefacto *Cartera-apk*) o el navegador en `http://IP-DE-LA-PI:8805`. Fuera de casa, con Tailscale.
 
 ## Actualizar
 

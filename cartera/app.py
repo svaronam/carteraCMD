@@ -1319,11 +1319,11 @@ def main() -> None:
 
 
 def conectar(args: list[str]) -> None:
-    """cartera conectar http://IP:8797 CLAVE  ->  el PC usa la cartera del servidor de la Pi."""
+    """cartera conectar http://IP:8805 CLAVE  ->  el PC usa la cartera del servidor de la Pi."""
     import json
     import urllib.error
     if len(args) < 2:
-        print("Uso: cartera conectar http://IP-DE-LA-PI:8797 CLAVE")
+        print("Uso: cartera conectar http://IP-DE-LA-PI:8805 CLAVE")
         return
     url = args[0].rstrip("/")
     if not url.startswith("http"):

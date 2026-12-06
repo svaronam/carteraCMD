@@ -12,7 +12,7 @@ echo "== CARTERA//SERVIDOR instalado =="
 systemctl --no-pager --lines=0 status cartera | head -3
 IP_LAN=$(hostname -I | awk '{print $1}')
 IP_TS=$(tailscale ip -4 2>/dev/null | head -1 || true)
-PUERTO=$(python3 -c "import json;print(json.load(open('$HOME/.cartera/servidor.json')).get('puerto',8797))")
+PUERTO=$(python3 -c "import json;print(json.load(open('$HOME/.cartera/servidor.json')).get('puerto',8805))")
 CLAVE=$(python3 -c "import json;print(json.load(open('$HOME/.cartera/servidor.json'))['clave'])")
 echo "En casa:        http://$IP_LAN:$PUERTO"
 [ -n "$IP_TS" ] && echo "Con Tailscale:  http://$IP_TS:$PUERTO"
