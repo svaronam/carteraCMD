@@ -734,7 +734,7 @@ class CarteraApp(App):
             ("ÚLT. SYNC", self.ultima.strftime("%H:%M:%S") if self.ultima else "--:--:--"),
             ("PRÓX. SYNC", "en curso" if self.cargando else f"{max(self.cuenta, 0):>3} s"),
             ("POSICIONES", str(len(self.datos["posiciones"]))),
-            ("OPERACIONES", str(len(self.datos["operaciones"]))),
+            ("VENTANA", f"{self.size.width} x {self.size.height}"),
             ("RANGO A/C", f"{RANGOS[self.rango_a]['id']} / {RANGOS[self.rango_c]['id']}"),
             ("0-9 →", OBJETIVOS[self.objetivo]),
             ("MERCADOS", self.resumen_mercados()),
