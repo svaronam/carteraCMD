@@ -36,6 +36,10 @@ Abre una terminal nueva y escribe:
 cartera
 ```
 
+## Tamaño de la ventana
+
+Si escribes `cartera` en una ventana pequeña, se abre en una ventana nueva de **200 × 50**. Para cambiar el tamaño, añade en `%USERPROFILE%\.cartera\cartera.json` la línea `"ventana": [180, 45],`. Para abrirla en la misma ventana tal cual: `cartera --aqui`.
+
 ## Actualizar
 
 ```

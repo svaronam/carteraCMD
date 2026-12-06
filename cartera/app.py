@@ -1141,11 +1141,46 @@ def main() -> None:
         actualizar()
         return
     if len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help"):
-        print("Uso: cartera              abre el terminal de la cartera\n"
+        print("Uso: cartera              abre el terminal de la cartera (en ventana grande)\n"
+              "     cartera --aqui       ábrelo en esta misma ventana, sin cambiar tamaño\n"
               "     cartera actualizar   baja la última versión (git pull)\n"
               f"Datos en: {D.ruta_datos()} (cámbialo con la variable CARTERA_DATA)")
         return
+    aqui = "--aqui" in sys.argv
+    if not aqui and abrir_en_ventana_propia():
+        return
     CarteraApp().run()
+
+
+def abrir_en_ventana_propia() -> bool:
+    """En Windows, si la ventana es pequeña, abre la cartera en una ventana nueva del tamaño
+    configurado. Devuelve True si la ha abierto (y esta ventana no debe arrancar el programa)."""
+    import os
+    import shutil
+    import subprocess
+
+    if os.name != "nt":
+        return False
+    cols, filas = 200, 50
+    try:
+        v = D.cargar().get("ventana")  # "ventana": [200, 50] en cartera.json
+        if v:
+            cols, filas = int(v[0]), int(v[1])
+    except (ValueError, TypeError, IndexError):
+        pass
+    actual = shutil.get_terminal_size((0, 0))
+    if actual.columns >= cols - 10 and actual.lines >= filas - 5:
+        return False  # ya es suficientemente grande
+    wt = shutil.which("wt")
+    if os.environ.get("WT_SESSION") and wt:
+        # Windows Terminal no deja redimensionar la ventana: se abre otra con el tamaño bueno
+        subprocess.Popen([wt, "-w", "new", "--size", f"{cols},{filas}",
+                          "--title", "CARTERA//TERMINAL", "cmd", "/c", "cartera", "--aqui"])
+        print(f">> abriendo CARTERA//TERMINAL en una ventana nueva ({cols}x{filas})...")
+        return True
+    # cmd clásico: se puede cambiar el tamaño de la propia ventana
+    os.system(f"mode con: cols={cols} lines={filas}")
+    return False
 
 
 if __name__ == "__main__":

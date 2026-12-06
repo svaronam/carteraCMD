@@ -16,11 +16,11 @@ $wt = Get-Command wt.exe -ErrorAction SilentlyContinue
 if ($wt) {
     # Windows Terminal: ventana nueva con el tamaño indicado (en caracteres)
     $atajo.TargetPath = $wt.Source
-    $atajo.Arguments = "-w new --size $Columnas,$Filas --title `"CARTERA//TERMINAL`" cmd /c cartera"
+    $atajo.Arguments = "-w new --size $Columnas,$Filas --title `"CARTERA//TERMINAL`" cmd /c cartera --aqui"
 } else {
     # cmd clásico: el tamaño se fija con "mode"
     $atajo.TargetPath = "$env:WINDIR\System32\cmd.exe"
-    $atajo.Arguments = "/c mode con: cols=$Columnas lines=$Filas && title CARTERA//TERMINAL && color 0A && cartera"
+    $atajo.Arguments = "/c mode con: cols=$Columnas lines=$Filas && title CARTERA//TERMINAL && color 0A && cartera --aqui"
 }
 $atajo.WindowStyle = 1   # ventana normal, nunca maximizada
 $atajo.WorkingDirectory = $env:USERPROFILE
