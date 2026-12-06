@@ -20,7 +20,8 @@ from textual.widgets import DataTable, Footer, Input, Label, RichLog, Static
 
 from . import datos as D
 from . import precios as P
-from .graficos import (ROJO, VERDE, VERDE_OSC, barra, color, eur, flecha, grafico, pct)
+from .graficos import (OTROS, PALETA, ROJO, VERDE, VERDE_OSC, barra, color, eur, flecha,
+                       grafico, pct, tarta)
 
 __version__ = "1.0.0"
 
@@ -618,12 +619,25 @@ class CarteraApp(App):
             t.append(barra(w, ancho), style=VERDE)
             t.append(f" {w:5.1f}%\n".replace(".", ","), style=VERDE_OSC)
         t.append("\nPOR ACTIVO\n", style=f"bold {VERDE}")
-        for f in sorted([f for f in filas if f["peso"]], key=lambda f: -f["peso"])[:12]:
+        activos = sorted([f for f in filas if f["peso"]], key=lambda f: -f["peso"])
+        colores = [PALETA[i] if i < len(PALETA) - 1 or len(activos) <= len(PALETA) else OTROS
+                   for i in range(len(activos))]
+        for f, col in list(zip(activos, colores))[:12]:
+            t.append("■ ", style=col)
             t.append(f"{f['p']['simbolo'][:7]:<7} ", style=VERDE_OSC)
-            t.append(barra(f["peso"], ancho), style=VERDE)
+            t.append(barra(f["peso"], max(4, ancho - 2)), style=col)
             t.append(f" {f['peso']:5.1f}%\n".replace(".", ","), style=VERDE_OSC)
         if not tipos:
             t = Text("\n  ░░ SIN DATOS ░░", style=VERDE_OSC)
+        else:
+            # tarta con el hueco que quede en el panel
+            usadas = t.plain.count("\n") + 1
+            libres = (panel.size.height or 0) - 2 - usadas
+            ancho_panel = (panel.size.width or 30) - 4
+            if libres >= 4:
+                trozos = [(f["peso"], col) for f, col in zip(activos, colores)]
+                t.append("\n")
+                t.append_text(tarta(trozos, libres - 1, ancho_panel))
         panel.update(t)
 
     def pintar_mercado(self) -> None:

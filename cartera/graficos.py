@@ -1,6 +1,8 @@
 """Gráficas ASCII con bloques y formato de números."""
 from __future__ import annotations
 
+import math
+
 from rich.text import Text
 
 VERDE = "#00ff41"
@@ -87,3 +89,52 @@ def barra(porcentaje: float, ancho: int) -> str:
     resto = llenos - entero
     parcial = "▏▎▍▌▋▊▉"[int(resto * 7)] if resto > 0.07 and entero < ancho else ""
     return ("█" * entero + parcial).ljust(ancho, "░")
+
+
+# colores de los quesitos: verdes y tonos "terminal" distinguibles entre sí
+PALETA = ["#00ff41", "#00b8ff", "#c8ff4d", "#ffb000", "#7dffc8", "#ff5fd2",
+          "#3d8bff", "#b4ff9a", "#ff7b54", "#a78bfa"]
+OTROS = "#3a5a40"
+
+
+def tarta(trozos: list[tuple[float, str]], filas: int, ancho: int, hueco: float = 0.45) -> Text:
+    """Gráfico de tarta (donut) con medios bloques: cada celda son 2 píxeles casi cuadrados."""
+    total = sum(w for w, _ in trozos)
+    d = min(filas * 2, ancho)
+    if total <= 0 or d < 6:
+        return Text("")
+    r = d / 2
+    limites, acum = [], 0.0
+    for w, col in trozos:
+        acum += w / total
+        limites.append((acum, col))
+
+    def color(x: float, y: float):
+        dx, dy = x - r, y - r
+        dist = math.hypot(dx, dy)
+        if dist > r or dist < r * hueco:
+            return None
+        frac = (math.atan2(dx, -dy) % (2 * math.pi)) / (2 * math.pi)  # 0 = arriba, sentido horario
+        for lim, col in limites:
+            if frac <= lim:
+                return col
+        return limites[-1][1]
+
+    t = Text()
+    margen = " " * max(0, (ancho - d) // 2)
+    for fila in range((d + 1) // 2):
+        t.append(margen)
+        for c in range(d):
+            arriba = color(c + 0.5, 2 * fila + 0.5)
+            abajo = color(c + 0.5, 2 * fila + 1.5)
+            if arriba and abajo:
+                t.append("▀", style=f"{arriba} on {abajo}")
+            elif arriba:
+                t.append("▀", style=arriba)
+            elif abajo:
+                t.append("▄", style=abajo)
+            else:
+                t.append(" ")
+        if fila < (d + 1) // 2 - 1:
+            t.append("\n")
+    return t
