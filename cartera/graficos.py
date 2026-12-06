@@ -97,13 +97,22 @@ PALETA = ["#00ff41", "#00b8ff", "#c8ff4d", "#ffb000", "#7dffc8", "#ff5fd2",
 OTROS = "#3a5a40"
 
 
-def tarta(trozos: list[tuple[float, str]], filas: int, ancho: int, hueco: float = 0.45) -> Text:
-    """Gráfico de tarta (donut) con medios bloques: cada celda son 2 píxeles casi cuadrados."""
+# carácter de cuadrantes según qué cuartos de la celda van "encendidos" (bits: ↖ ↗ ↙ ↘)
+CUADRANTES = " ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█"
+
+
+def tarta(trozos: list[tuple[float, str]], filas: int, ancho: int, hueco: float = 0.5) -> Text:
+    """Donut con caracteres de cuadrantes: 2×2 puntos por celda y dos colores por celda.
+
+    Una celda de terminal mide ~1×2, así que cada punto es ~0,5×1: con 2·filas columnas
+    el círculo sale redondo.
+    """
     total = sum(w for w, _ in trozos)
-    d = min(filas * 2, ancho)
-    if total <= 0 or d < 6:
+    filas = min(filas, ancho // 2)
+    if total <= 0 or filas < 3:
         return Text("")
-    r = d / 2
+    cols = filas * 2
+    r = float(filas)                      # radio en "anchos de celda"
     limites, acum = [], 0.0
     for w, col in trozos:
         acum += w / total
@@ -114,27 +123,41 @@ def tarta(trozos: list[tuple[float, str]], filas: int, ancho: int, hueco: float 
         dist = math.hypot(dx, dy)
         if dist > r or dist < r * hueco:
             return None
-        frac = (math.atan2(dx, -dy) % (2 * math.pi)) / (2 * math.pi)  # 0 = arriba, sentido horario
+        frac = (math.atan2(dx, -dy) % (2 * math.pi)) / (2 * math.pi)  # 0 = arriba, horario
         for lim, col in limites:
             if frac <= lim:
                 return col
         return limites[-1][1]
 
     t = Text()
-    margen = " " * max(0, (ancho - d) // 2)
-    for fila in range((d + 1) // 2):
+    margen = " " * max(0, (ancho - cols) // 2)
+    for fila in range(filas):
         t.append(margen)
-        for c in range(d):
-            arriba = color(c + 0.5, 2 * fila + 0.5)
-            abajo = color(c + 0.5, 2 * fila + 1.5)
-            if arriba and abajo:
-                t.append("▀", style=f"{arriba} on {abajo}")
-            elif arriba:
-                t.append("▀", style=arriba)
-            elif abajo:
-                t.append("▄", style=abajo)
-            else:
+        for c in range(cols):
+            # centros de los 4 cuartos de la celda, en anchos de celda (celda = 1 × 2)
+            pts = [color(c + 0.25, fila * 2 + 0.5), color(c + 0.75, fila * 2 + 0.5),
+                   color(c + 0.25, fila * 2 + 1.5), color(c + 0.75, fila * 2 + 1.5)]
+            cuenta: dict = {}
+            for p in pts:
+                if p:
+                    cuenta[p] = cuenta.get(p, 0) + 1
+            if not cuenta:
                 t.append(" ")
-        if fila < (d + 1) // 2 - 1:
+                continue
+            orden = sorted(cuenta, key=lambda k: -cuenta[k])
+            fg = orden[0]
+            bg = orden[1] if len(orden) > 1 else None
+            mascara = 0
+            for bit, p in zip((1, 2, 4, 8), pts):
+                if p == fg or (p and p != bg and bg is None):
+                    mascara |= bit
+            if bg is None and mascara == 15:
+                t.append("█", style=fg)
+            elif bg is None:
+                t.append(CUADRANTES[mascara], style=fg)
+            else:
+                # los puntos vacíos se quedan con el color secundario (borde más suave)
+                t.append(CUADRANTES[mascara], style=f"{fg} on {bg}")
+        if fila < filas - 1:
             t.append("\n")
     return t

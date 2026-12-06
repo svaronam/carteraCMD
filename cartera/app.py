@@ -257,6 +257,8 @@ class CarteraApp(App):
         Binding("r", "refrescar", "Refrescar"),
         Binding("o", "operaciones", "Operaciones"),
         Binding("h", "horarios", "Horarios"),
+        Binding("f", "filtro", "Filtro tarta", show=False),
+        Binding("t", "tarta", "Tarta grande", show=False),
         Binding("q", "quit", "Salir"),
     ]
 
@@ -274,6 +276,8 @@ class CarteraApp(App):
         self.extra_t: dict = {}
         self.pidiendo: set = set()
         self.ver_horarios = False
+        self.filtro_dist = 0      # distribución: TODO / ACCIONES / FONDOS
+        self.tarta_grande = False
         self.ultima: datetime | None = None
         self.cuenta = 3
         self.cargando = False
@@ -334,7 +338,7 @@ class CarteraApp(App):
         # con una ventana emergente abierta, las teclas del panel principal no hacen nada
         if isinstance(self.screen, ModalScreen) and action in {
             "anadir", "editar", "vender", "borrar", "mover", "precio_manual", "buscar", "rango", "objetivo",
-            "refrescar", "operaciones", "horarios", "quit"}:
+            "refrescar", "operaciones", "horarios", "filtro", "tarta", "quit"}:
             return False
         return True
 
@@ -606,45 +610,90 @@ class CarteraApp(App):
             t.append(f"\n{abiertos} de {len(vistos)} mercados abiertos · │ = ahora", style=VERDE_OSC)
         panel.update(t)
 
+    FILTROS = ["TODO", "ACCIONES", "FONDOS"]
+
     def pintar_reparto(self, filas) -> None:
         if self.ver_horarios:
             self.pintar_horarios()
             return
         panel = self.w["reparto"]
-        panel.border_title = "\\[ DISTRIBUCIÓN ]"
-        ancho = max(8, panel.size.width - 18) if panel.size.width else 12
+        filtro = self.FILTROS[self.filtro_dist]
+        panel.border_title = f"\\[ DISTRIBUCIÓN · {filtro} ]"
+        panel.border_subtitle = "f filtro · t tarta grande"
+
+        def es_fondo(f):
+            return D.norm_tipo(f["p"].get("tipo")) in ("fondo", "etf")
+
+        sel = [f for f in filas if f["valor"]]
+        if filtro == "ACCIONES":
+            sel = [f for f in sel if not es_fondo(f)]
+        elif filtro == "FONDOS":
+            sel = [f for f in sel if es_fondo(f)]
+        total = sum(f["valor"] for f in sel)
+        if not total:
+            panel.update(Text(f"\n  ░░ SIN {filtro} ░░", style=VERDE_OSC))
+            return
+        activos = sorted(((f, f["valor"] / total * 100) for f in sel), key=lambda x: -x[1])
+        colores = [PALETA[i] if i < len(PALETA) - 1 or len(activos) <= len(PALETA) else OTROS
+                   for i in range(len(activos))]
+        ancho_panel = (panel.size.width or 30) - 4
+        alto_panel = (panel.size.height or 20) - 2
+        ancho = max(8, ancho_panel - 16)
         t = Text()
+        t.append(f"{eur(total)} € en {len(activos)} posiciones\n", style=VERDE_OSC)
+
+        if self.tarta_grande:
+            # leyenda compacta en pocas líneas y la tarta ocupando el resto
+            leyenda = Text()
+            linea = 0
+            for (f, w), col in zip(activos, colores):
+                trozo = f"■ {f['p']['simbolo'][:9]} {w:4.1f}%  ".replace(".", ",")
+                if linea + len(trozo) > ancho_panel:
+                    leyenda.append("\n")
+                    linea = 0
+                leyenda.append("■ ", style=col)
+                leyenda.append(trozo[2:], style=VERDE_OSC)
+                linea += len(trozo)
+            t.append_text(leyenda)
+            usadas = t.plain.count("\n") + 1
+            t.append("\n\n")
+            t.append_text(tarta([(w, c) for (_, w), c in zip(activos, colores)],
+                                alto_panel - usadas - 1, ancho_panel))
+            panel.update(t)
+            return
+
         tipos: dict[str, float] = {}
-        for f in filas:
-            if f["peso"]:
-                k = D.norm_tipo(f["p"].get("tipo"))
-                tipos[k] = tipos.get(k, 0) + f["peso"]
+        for f, w in activos:
+            k = D.norm_tipo(f["p"].get("tipo"))
+            tipos[k] = tipos.get(k, 0) + w
         t.append("POR TIPO\n", style=f"bold {VERDE}")
         for tipo, w in sorted(tipos.items(), key=lambda x: -x[1]):
-            t.append(f"{tipo[:7]:<7} ", style=VERDE_OSC)
+            t.append(f"  {tipo[:7]:<7} ", style=VERDE_OSC)
             t.append(barra(w, ancho), style=VERDE)
             t.append(f" {w:5.1f}%\n".replace(".", ","), style=VERDE_OSC)
         t.append("\nPOR ACTIVO\n", style=f"bold {VERDE}")
-        activos = sorted([f for f in filas if f["peso"]], key=lambda f: -f["peso"])
-        colores = [PALETA[i] if i < len(PALETA) - 1 or len(activos) <= len(PALETA) else OTROS
-                   for i in range(len(activos))]
-        for f, col in list(zip(activos, colores))[:12]:
+        for (f, w), col in list(zip(activos, colores))[:12]:
             t.append("■ ", style=col)
             t.append(f"{f['p']['simbolo'][:7]:<7} ", style=VERDE_OSC)
-            t.append(barra(f["peso"], max(4, ancho - 2)), style=col)
-            t.append(f" {f['peso']:5.1f}%\n".replace(".", ","), style=VERDE_OSC)
-        if not tipos:
-            t = Text("\n  ░░ SIN DATOS ░░", style=VERDE_OSC)
-        else:
-            # tarta con el hueco que quede en el panel
-            usadas = t.plain.count("\n") + 1
-            libres = (panel.size.height or 0) - 2 - usadas
-            ancho_panel = (panel.size.width or 30) - 4
-            if libres >= 4:
-                trozos = [(f["peso"], col) for f, col in zip(activos, colores)]
-                t.append("\n")
-                t.append_text(tarta(trozos, libres - 1, ancho_panel))
+            t.append(barra(w, ancho), style=col)
+            t.append(f" {w:5.1f}%\n".replace(".", ","), style=VERDE_OSC)
+        libres = alto_panel - (t.plain.count("\n") + 1)
+        if libres >= 4:
+            t.append("\n")
+            t.append_text(tarta([(w, c) for (_, w), c in zip(activos, colores)],
+                                libres - 1, ancho_panel))
         panel.update(t)
+
+    def action_filtro(self) -> None:
+        self.filtro_dist = (self.filtro_dist + 1) % len(self.FILTROS)
+        if self.ver_horarios:
+            self.ver_horarios = False
+        self.redibujar()
+
+    def action_tarta(self) -> None:
+        self.tarta_grande = not self.tarta_grande
+        self.ver_horarios = False
+        self.redibujar()
 
     def pintar_mercado(self) -> None:
         t = Text()

@@ -71,6 +71,8 @@ Por defecto la ventana se abre con **200 × 50 caracteres**. Para otro tamaño: 
 | `x` | A qué gráfica afectan los rangos: las dos · solo activo · solo cartera (◆ marca cuál) |
 | `r` | Refrescar ya (se refresca solo cada 60 s) |
 | `o` | Ver las últimas operaciones en el log |
+| `f` | Distribución y tarta: todo · solo acciones · solo fondos (los ETF cuentan como fondos) |
+| `t` | Tarta grande (ocupa todo el panel, con leyenda compacta) |
 | `h` | Panel de horarios de las bolsas en hora de España (vuelve a pulsar para ver la distribución) |
 | `Shift + ↑ ↓` o arrastrar con el ratón | Cambiar el orden de las posiciones (se guarda) |
 | `↑ ↓` | Moverte por la tabla (la gráfica de la izquierda muestra el activo seleccionado) |
