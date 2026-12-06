@@ -370,6 +370,10 @@ class CarteraApp(App):
         izq = Text()
         izq.append(" ▓▒░ CARTERA//TERMINAL ░▒▓", style="bold")
         izq.append(f"  :: LINK YAHOO [{estado}] ::")
+        tot = getattr(self, "tot", None)
+        if tot and tot.get("valor"):
+            izq.append(f"  CARTERA {eur(tot['valor'])} € ")
+            izq.append(f"{flecha(tot['hoy'])} {pct(tot['hoyp'])}", style=f"bold {color(tot['hoy'])}")
         if self.size.width < 150 or self.size.height < 40:
             izq.append(f"  VENTANA PEQUEÑA {self.size.width}x{self.size.height} · AMPLÍALA",
                        style=f"bold {ROJO}")
@@ -464,6 +468,12 @@ class CarteraApp(App):
         filas, tot = D.valorar(self.datos, self.cache, self.fx)
         self.pintar_resumen(tot)
         self.pintar_tabla(filas)
+        self.tot = tot
+        tabla = self.w["tabla"]
+        tono = "#00ff41" if tot["hoy"] >= 0 else "#ff3b3b"
+        tabla.border_subtitle = (f"{len(filas)} activos · [b]{eur(tot['valor'])} €[/b] · "
+                                 f"día [b {tono}]{flecha(tot['hoy'])} {pct(tot['hoyp'])} "
+                                 f"({eur(tot['hoy'], signo=True)} €)[/]")
         self.pintar_reparto(filas)
         self.pintar_mercado()
         self.pintar_graficos()
@@ -543,7 +553,6 @@ class CarteraApp(App):
             tabla.move_cursor(row=idx)
         else:
             self.sel = None
-        tabla.border_subtitle = f"{len(filas)} activos"
 
     # ── mercado abierto / cerrado ──
     ICONOS = {"abierto": ("●", VERDE), "pre": ("◐", "#c8ff4d"), "post": ("◐", "#c8ff4d"),
